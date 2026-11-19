@@ -1,12 +1,17 @@
 import { Leads, none } from "@/lib/types";
-import { formatCurrency, formatNumber, formatPercent } from "@/lib/utils";
+import {
+  formatCurrency,
+  formatNumber,
+  formatPercent,
+} from "@/lib/utils";
 
 interface SummaryRow {
   type: "header" | "row" | "section" | "total";
   valType?: "currency" | "number" | "percent";
   label: string;
+  tooltip?: React.ReactNode;
   values: (number | none)[] | none;
-};
+}
 
 export function generateSummaryRows(report: Leads.Report): SummaryRow[] {
   return [
@@ -18,25 +23,54 @@ export function generateSummaryRows(report: Leads.Report): SummaryRow[] {
     {
       type: "row",
       valType: "currency",
-      label: "Total Estimated valuation",
-      values: report.quarterlySummary?.coreMonetaryValue?.totalEstimatedValuation,
+      label: "Total Estimated Valuation",
+      tooltip: (
+        <p>
+          The sum of the target donation amounts of all matching prospect
+          records.
+        </p>
+      ),
+      values:
+        report.quarterlySummary?.coreMonetaryValue?.totalEstimatedValuation,
     },
     {
       type: "row",
       valType: "currency",
       label: "Probability-Adjusted Value",
-      values: report.quarterlySummary?.coreMonetaryValue?.probabilityAdjustedValue,
+      tooltip: (
+        <p>
+          The estimated donation value adjusted by each prospect&apos;s
+          probability score. Only prospects with a probability score of{" "}
+          <span className="font-semibold">60% or higher</span> are included.
+        </p>
+      ),
+      values:
+        report.quarterlySummary?.coreMonetaryValue?.probabilityAdjustedValue,
     },
     {
       type: "row",
       valType: "currency",
       label: "Secured Value",
+      tooltip: (
+        <p>
+          The sum of the target donation amounts of prospects currently in the{" "}
+          <span className="font-semibold">Secured Donor</span> stage.
+        </p>
+      ),
       values: report.quarterlySummary?.coreMonetaryValue?.securedValue,
     },
     {
       type: "row",
       valType: "currency",
       label: "Unsecured Balance",
+      tooltip: (
+        <p>
+          The remaining estimated donation value that has not been secured,
+          calculated by subtracting the{" "}
+          <span className="font-semibold">Secured Value</span> from the{" "}
+          <span className="font-semibold">Total Estimated Valuation</span>.
+        </p>
+      ),
       values: report.quarterlySummary?.coreMonetaryValue?.unsecuredBalance,
     },
     {
@@ -48,13 +82,33 @@ export function generateSummaryRows(report: Leads.Report): SummaryRow[] {
       type: "row",
       valType: "percent",
       label: "Donor Conversion Rate",
-      values: report.quarterlySummary?.conversionEfficiencyAndRatios?.donorConversionRate,
+      tooltip: (
+        <p>
+          The proportion of prospect records currently in the{" "}
+          <span className="font-semibold">Secured Donor</span> stage relative to
+          the total number of prospect records.
+        </p>
+      ),
+      values:
+        report.quarterlySummary?.conversionEfficiencyAndRatios
+          ?.donorConversionRate,
     },
     {
       type: "row",
       valType: "percent",
       label: "Value Realization Rate",
-      values: report.quarterlySummary?.conversionEfficiencyAndRatios?.valueRealizationRate,
+      tooltip: (
+        <p>
+          The proportion of the{" "}
+          <span className="font-semibold">Total Estimated Valuation</span> that
+          has been secured, calculated by dividing the{" "}
+          <span className="font-semibold">Secured Value</span> by the{" "}
+          <span className="font-semibold">Total Estimated Valuation</span>.
+        </p>
+      ),
+      values:
+        report.quarterlySummary?.conversionEfficiencyAndRatios
+          ?.valueRealizationRate,
     },
     {
       type: "section",
@@ -88,8 +142,8 @@ export function generateSummaryRows(report: Leads.Report): SummaryRow[] {
     },
     {
       type: "total",
-      label: "Sub-Total Lead Intake",
-      values: report.quarterlySummary?.leadOriginBreakdown?.subTotalLeadIntake,
+      label: "Subtotal Lead Intake",
+      values: report.quarterlySummary?.leadOriginBreakdown?.subtotalLeadIntake,
     },
     {
       type: "section",
@@ -123,8 +177,10 @@ export function generateSummaryRows(report: Leads.Report): SummaryRow[] {
     },
     {
       type: "total",
-      label: "Sub-Total Prospect Records",
-      values: report.quarterlySummary?.pipelineStageBreakdown?.subTotalProspectRecords,
+      label: "Subtotal Prospect Records",
+      values:
+        report.quarterlySummary?.pipelineStageBreakdown
+          ?.subtotalProspectRecords,
     },
   ];
 }
@@ -135,9 +191,13 @@ export function renderSummaryValue(
 ): string {
   if (row.type === "section") return "";
 
-  switch(row.valType) {
-    case "percent": return formatPercent(value);
-    case "currency": return formatCurrency(value);
-    case "number": default: return formatNumber(value);
+  switch (row.valType) {
+    case "currency":
+      return formatCurrency(value);
+    case "percent":
+      return formatPercent(value);
+    case "number":
+    default:
+      return formatNumber(value);
   }
 }

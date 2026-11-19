@@ -19,7 +19,7 @@ import {
 } from "@/app/donor-conv/reports/utils";
 
 const pageName = "Report Preview";
-const previewStorageKey = "donor-conv-lead-pipeline-report-content";
+const previewStorageKey = "donor-conv-report-content";
 
 export default function PreviewReportPageContent() {
   useDocumentTitle(`${moduleName} - ${pageName}`);
@@ -44,20 +44,27 @@ export default function PreviewReportPageContent() {
 
   const report = reportContent ?? Leads.emptyReport;
 
+  const yearLabel =
+    report.yearOptions?.find((option) => option.key == report.year)
+      ?.label ?? "All";
+
   const donorTypeLabel =
     report.donorTypeOptions?.find((option) => option.key == report.donorType)
-      ?.label ?? "—";
+      ?.label ?? "All";
 
-  const fiscalYearLabel =
-    report.fiscalYearOptions?.find((option) => option.key == report.fiscalYear)
-      ?.label ?? "—";
-
-  const pipelineStageLabel =
-    report.pipelineStageOptions?.find(
-      (option) => option.key == report.pipelineStage,
-    )?.label ?? "—";
+  const targetCampaignLabel =
+    report.targetCampaignOptions?.find(
+      (option) => option.key == report.targetCampaign,
+    )?.label ?? "All";
 
   const summaryRows = generateSummaryRows(report);
+
+  // TODO: Replace with actual logged in profile details.
+  const userProfile = {
+    displayName: "Display Name",
+    email: "profile@gmail.com",
+    description: "Profile role and description",
+  };
 
   const backToReportsAction = () => {
     setCanReturnToReports(false);
@@ -71,7 +78,7 @@ export default function PreviewReportPageContent() {
 
   return (
     <AppShell navbarPreset={navbarPreset}>
-      <div className="flex w-full flex-1 flex-col">
+      <div className="animate-in fade-in flex w-full flex-1 flex-col duration-300">
         <div className="no-print flex justify-end">
           <div className="align-end flex items-center gap-3">
             {!canReturnToReports && (
@@ -111,7 +118,7 @@ export default function PreviewReportPageContent() {
           <div className="mt-6">
             <div className="mx-auto max-w-275 break-all">
               <div className="pdf-sheet bg-surface-white mx-auto p-10 shadow-lg">
-                <div className="mb-5">
+                <div className="pb-5">
                   <div className="border-brand-primary mb-5 flex items-center gap-4 border-b-[2.5px] pb-5">
                     <div className="relative min-h-16 min-w-16 overflow-hidden">
                       <Image
@@ -134,18 +141,21 @@ export default function PreviewReportPageContent() {
                     </div>
                   </div>
                   <div className="flex flex-col">
+                    <p className="text-text-primary pb-2 text-[16pt] font-semibold">
+                      LEAD PIPELINE REPORT
+                    </p>
                     <div className="flex text-[12pt]">
                       <div className="flex gap-4">
                         <div className="flex gap-2">
                           <p className="text-brand-primary font-bold">
-                            FISCAL YEAR:
+                            YEAR:
                           </p>
                           <p className="text-text-primary font-medium">
-                            {fiscalYearLabel}
+                            {yearLabel}
                           </p>
                         </div>
                         <p className="text-text-secondary">•</p>
-                        <div className="flex gap-4">
+                        <div className="flex gap-2">
                           <p className="text-brand-primary font-bold">
                             DONOR TYPE:
                           </p>
@@ -154,12 +164,12 @@ export default function PreviewReportPageContent() {
                           </p>
                         </div>
                         <p className="text-text-secondary">•</p>
-                        <div className="flex gap-4">
+                        <div className="flex gap-2">
                           <p className="text-brand-primary font-bold">
-                            PIPELINE STAGE:
+                            TARGET CAMPAIGN:
                           </p>
                           <p className="text-text-primary font-medium">
-                            {pipelineStageLabel}
+                            {targetCampaignLabel}
                           </p>
                         </div>
                       </div>
@@ -169,9 +179,9 @@ export default function PreviewReportPageContent() {
                     </p>
                   </div>
                 </div>
-                <div className="border-border-soft bg-surface-white rounded-panel flex flex-col overflow-hidden border break-all shadow-sm">
-                  <div className="border-border-soft bg-surface-white border-b px-4 py-3">
-                    <p className="text-text-primary text-[1.0rem] font-semibold tracking-[0.1em]">
+                <div className="border-border-soft bg-surface-white rounded-panel flex flex-col border break-all shadow-sm">
+                  <div className="border-border-soft bg-surface-white rounded-t-panel border-b px-4 py-3">
+                    <p className="text-text-primary text-[1.0rem] font-semibold tracking-[0.075em]">
                       QUARTERLY SUMMARY
                     </p>
                   </div>
@@ -257,11 +267,14 @@ export default function PreviewReportPageContent() {
                   <p className="text-brand-primary mb-2 text-[10pt] font-bold">
                     PREPARED BY:
                   </p>
-                  <p className="text-text-primary border-text-primary border-b-[1.5px] pb-2 text-[12pt] font-semibold">
-                    User Profile
+                  <p className="text-text-primary text-[12pt] font-semibold">
+                    {userProfile.displayName}
+                  </p>
+                  <p className="text-text-muted pb-1 text-[10pt] border-text-primary border-b-[1.5px]">
+                    {userProfile.email}
                   </p>
                   <p className="text-text-secondary pt-1 text-[10pt]">
-                    User role and description
+                    {userProfile.description}
                   </p>
                 </div>
                 <p className="text-text-secondary border-text-muted mt-8 border-t-[1.75px] pt-2 text-right text-[11pt]">

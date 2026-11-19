@@ -10,31 +10,75 @@ export const phCurrencyFormat = Intl.NumberFormat("en-PH", {
   maximumFractionDigits: 2,
 });
 
+export const phCurrencyWholeFormat = Intl.NumberFormat("en-PH", {
+  style: "currency",
+  currency: "PHP",
+  maximumFractionDigits: 0,
+});
+
 export const reportDateFormat = new Intl.DateTimeFormat("en-US", {
   dateStyle: "medium",
   timeStyle: "long",
 });
 
-export const usFormat = new Intl.NumberFormat("en-US", {
+export const numberFormat = new Intl.NumberFormat("en-US", {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+
+export const numberWholeFormat = new Intl.NumberFormat("en-US", {
   maximumFractionDigits: 0,
 });
 
-export function formatCurrency(value: number | null | undefined): string {
+export function formatCurrency(
+  value: number | null | undefined,
+  isWhole = true,
+  isReport = true,
+): string {
   if (!Number.isFinite(value) || value == null) return "—";
 
-  return phCurrencyFormat.format(value);
+  const stringValue = isWhole
+    ? phCurrencyWholeFormat.format(value)
+    : phCurrencyFormat.format(value);
+
+  return isReport
+    ? value >= 0
+      ? stringValue
+      : `(${stringValue.replaceAll("-", "")})`
+    : stringValue;
 }
 
-export function formatNumber(value: number | null | undefined): string {
+export function formatNumber(
+  value: number | null | undefined,
+  isWhole = true,
+  isReport = true,
+): string {
   if (!Number.isFinite(value) || value == null) return "—";
 
-  return usFormat.format(Math.round(value));
+  const stringValue = isWhole
+    ? numberWholeFormat.format(value)
+    : numberFormat.format(value);
+
+  return isReport
+    ? value >= 0
+      ? stringValue
+      : `(${stringValue.replaceAll("-", "")})`
+    : stringValue;
 }
 
-export function formatPercent(value: number | null | undefined): string {
+export function formatPercent(
+  value: number | null | undefined,
+  isReport = true,
+): string {
   if (!Number.isFinite(value) || value == null) return "—";
 
-  return percentFormat.format(value);
+  const stringValue = percentFormat.format(value);
+
+  return isReport
+    ? value >= 0
+      ? stringValue
+      : `(${stringValue.replaceAll("-", "")})`
+    : stringValue;
 }
 
 export function formatReportDate(isoDate: string | null | undefined): string {
