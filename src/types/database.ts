@@ -98,6 +98,8 @@ export type AccountStatusEnum = 'Active' | 'Suspended'
 
 export type ProposalStatusEnum = 'Generated' | 'Sent'
 
+export type RenewalStatusEnum = 'Generated' | 'Sent'
+
 // 1. lead_prospects
 export interface LeadProspect {
   id: number
@@ -207,6 +209,27 @@ export interface Proposal {
   signatory_title: string | null
   letter_text: string
   status: ProposalStatusEnum
+  delivery_preference: DeliveryPreferenceEnum | null
+  dispatched_at: string | null
+  email_subject: string | null
+  email_body: string | null
+  created_by: number | null
+  file_path: string | null
+  created_at: string
+  updated_at: string
+}
+
+// 6b. renewals
+export interface Renewal {
+  id: number
+  donor_id: number
+  template_id: string
+  letter_date: string
+  signatory_name: string
+  signatory_title: string | null
+  letter_text: string
+  renewal_amount: number | null
+  status: RenewalStatusEnum
   delivery_preference: DeliveryPreferenceEnum | null
   dispatched_at: string | null
   email_subject: string | null
