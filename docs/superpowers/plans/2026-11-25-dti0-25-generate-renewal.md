@@ -14,7 +14,7 @@
 ## Global Constraints
 
 - Branch `dti0-25-generate-renewal` (cut from `origin/main`). `AGENTS.md` stays untracked; never commit it.
-- E2E files (`e2e/`, `playwright.config.ts`) are NOT committed on this branch. They are copied in untracked from `dti0-35-e2e-tests` (Task 2) and moved to the e2e branch at the end (Task 9).
+- E2E files (`e2e/`, `playwright.config.ts`) are NOT committed on this branch. They are copied in untracked from `dti0-35-e2e-tests` (Task 2) and moved to the e2e branch at the end (Task 8).
 - Do not edit `ProposalBuilder.tsx`, `ProspectSearchBar.tsx` or `donor-retn/donors/page.tsx` (other people's files / working proposal flow). Only two small backward-compatible edits to `src/lib/letter.ts` (Task 3).
 - Never print or read `.env.local`. Test credentials come from shell variables `TEST_PASSWORD`, `E2E_SUPABASE_URL`, `E2E_SUPABASE_KEY` that Leon exports.
 - Roles: read for every signed-in role; write (generate) only Retention Officer, Donor Care Officer, System Administrator (same as `canWrite(role, "donor-retn")` in `src/lib/access.ts`).
