@@ -12,6 +12,9 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import { cn } from "cn";
+import { createClient } from "@/lib/supabase/client";
+import { showToast } from "@/lib/toast";
+import { useUserRole } from "@/lib/use-user-role";
 import { findLeftoverPrompts, formatLetterDate, todayIso } from "@/lib/letter";
 import {
   buildRenewalText,
@@ -20,6 +23,7 @@ import {
   renewalTemplates,
 } from "@/lib/renewal-letter";
 import { isValidEmail } from "@/lib/proposals-data";
+import type { Renewal } from "@/types";
 import type { Signatory } from "@/types/proposal";
 import type { BuilderDonor } from "@/types/renewal";
 import { LetterPreview } from "@/components/proposals/LetterPreview";
@@ -104,7 +108,21 @@ export function RenewalBuilder(props: RenewalBuilderProps) {
   return <RenewalBuilderForm {...props} />;
 }
 
-function RenewalBuilderForm({ donors, signatories, initialDonorId }: RenewalBuilderProps) {
+function RenewalBuilderForm({
+  donors: initialDonors,
+  signatories,
+  initialDonorId,
+}: RenewalBuilderProps) {
+  // The donor list from the server. After Generate, the donor's status is re-read.
+  const [donors, setDonors] = useState(initialDonors);
+  const { canWriteModule } = useUserRole();
+  const canGenerate = canWriteModule("donor-retn");
+  // Saving state for Generate: whether a save is running, the last error, the saved id,
+  // and whether the "check before generating" warning is open.
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [savedRenewalId, setSavedRenewalId] = useState<number | null>(null);
+  const [showWarning, setShowWarning] = useState(false);
   const [donorId, setDonorId] = useState<number | null>(
     initialDonorId && donors.some((d) => d.id === initialDonorId) ? initialDonorId : null,
   );
@@ -191,6 +209,7 @@ function RenewalBuilderForm({ donors, signatories, initialDonorId }: RenewalBuil
 
   const leftoverPrompts = findLeftoverPrompts(letterText);
   const tooLong = mode === "preview" && runsPastOnePage;
+  const hasWarnings = leftoverPrompts.length > 0 || tooLong;
 
   const lengthStatus: ChecklistStatus = mode === "edit" ? "unknown" : tooLong ? "warn" : "ok";
   const lengthValue = mode === "edit" ? "Checked in Preview" : tooLong ? "Over 1 page" : "1 page";
@@ -205,6 +224,7 @@ function RenewalBuilderForm({ donors, signatories, initialDonorId }: RenewalBuil
   function applyChoice(apply: () => void) {
     apply();
     setEditedText(null);
+    setShowWarning(false);
     setConfirmAsk(null);
   }
   // If the officer edited the letter, ask before replacing the edits; otherwise just apply.
@@ -214,6 +234,70 @@ function RenewalBuilderForm({ donors, signatories, initialDonorId }: RenewalBuil
       return;
     }
     applyChoice(apply);
+  }
+
+  // Saves the letter AND moves the donor to Renewal Started in one database call
+  // (generate_renewal), so the two can never get out of step.
+  async function generate() {
+    if (!donor || !canGenerate) return;
+    setShowWarning(false);
+    setSaveError(null);
+    setSavedRenewalId(null);
+    if (!date) {
+      setSaveError("Pick a letter date before generating.");
+      return;
+    }
+    setSaving(true);
+    const supabase = createClient();
+    const { data, error } = await supabase.rpc("generate_renewal", {
+      p_donor_id: donor.id,
+      p_template_id: template.id,
+      p_letter_date: date,
+      p_signatory_name: signatory.name,
+      p_signatory_title: signatory.title,
+      p_letter_text: letterText,
+      p_renewal_amount: amount,
+    });
+    if (error) {
+      setSaving(false);
+      setSaveError(`The renewal was not saved: ${error.message}`);
+      showToast({
+        title: "Save Failed",
+        message: error.message || "Could not save the renewal letter.",
+        type: "error",
+      });
+      return;
+    }
+    const renewal = data as Renewal;
+    // Re-read the donor's status so the badge shows what the database now says.
+    const { data: fresh } = await supabase
+      .from("donor_profiles")
+      .select("engagement_status")
+      .eq("id", donor.id)
+      .maybeSingle();
+    if (fresh) {
+      setDonors((list) =>
+        list.map((d) =>
+          d.id === donor.id ? { ...d, engagement_status: fresh.engagement_status } : d,
+        ),
+      );
+    }
+    setSaving(false);
+    setSavedRenewalId(renewal.id);
+    showToast({
+      title: "Renewal Generated",
+      message: `Renewal letter saved for ${donor.donor_name}.`,
+      type: "success",
+    });
+  }
+
+  // With warnings, show them first and let the officer decide.
+  function handleGenerate() {
+    if (hasWarnings) {
+      setShowWarning(true);
+      return;
+    }
+    generate();
   }
 
   // Commits the typed amount (on blur or Enter).
@@ -455,10 +539,75 @@ function RenewalBuilderForm({ donors, signatories, initialDonorId }: RenewalBuil
                 </div>
               </div>
             )}
+
+            {showWarning && hasWarnings && (
+              <div
+                role="alert"
+                className="animate-in fade-in-0 slide-in-from-top-1 border-border-warning bg-surface-amber text-text-warning rounded-[6px] border p-3 text-sm break-words duration-200"
+              >
+                {leftoverPrompts.length > 0 && (
+                  <p className="font-medium">
+                    {leftoverPrompts.length === 1
+                      ? "1 prompt still needs to be filled in."
+                      : `${leftoverPrompts.length} prompts still need to be filled in.`}
+                  </p>
+                )}
+                {tooLong && (
+                  <p className={leftoverPrompts.length > 0 ? "mt-2" : undefined}>
+                    {leftoverPrompts.length > 0
+                      ? "It also runs past one page."
+                      : "This letter runs past one page."}
+                  </p>
+                )}
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowWarning(false);
+                      setMode("edit");
+                      if (leftoverPrompts.length > 0) setPromptToSelect(leftoverPrompts[0]);
+                    }}
+                    className={toggleClass}
+                  >
+                    Go back and edit
+                  </button>
+                  <button type="button" onClick={generate} className={toggleClass}>
+                    Continue anyway
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Card footer */}
           <div className="border-border-soft flex flex-col gap-3 border-t px-5 py-3">
+            {/* The rule sits above the buttons, so it is read before pressing Generate. */}
+            <p className="text-text-secondary text-xs leading-relaxed">
+              Generating saves the final letter and moves the donor to Renewal Started.
+              <br />
+              A donor who already recommitted keeps that status.
+            </p>
+            {!canGenerate && (
+              <p role="status" className="text-text-secondary text-xs">
+                Your role can read renewals but not generate them.
+              </p>
+            )}
+            {saveError && (
+              <p role="alert" className="text-brand-danger text-[13px]">
+                {saveError}
+              </p>
+            )}
+            {savedRenewalId !== null && (
+              <p role="status" className="text-[13px] font-medium">
+                Renewal saved (no. {savedRenewalId}).{" "}
+                <Link
+                  href={`/donor-retn/renewals/send-renewal?renewalId=${savedRenewalId}`}
+                  className="text-brand-primary cursor-pointer underline"
+                >
+                  Send renewal
+                </Link>
+              </p>
+            )}
             <div className="flex justify-end gap-2">
               <Link
                 href="/donor-retn/donors"
@@ -466,6 +615,22 @@ function RenewalBuilderForm({ donors, signatories, initialDonorId }: RenewalBuil
               >
                 Cancel
               </Link>
+              <button
+                type="button"
+                onClick={handleGenerate}
+                disabled={saving || !donor || !canGenerate}
+                title={
+                  !canGenerate
+                    ? "Your role cannot generate renewals"
+                    : !donor
+                      ? "Select a donor first to generate a renewal"
+                      : undefined
+                }
+                className="bg-brand-primary text-surface-white inline-flex h-8 cursor-pointer items-center gap-2 rounded-[6px] px-3 text-[13px] font-medium hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                <FileText className="size-4" aria-hidden="true" />
+                {saving ? "Saving..." : "Generate renewal"}
+              </button>
             </div>
           </div>
         </div>
@@ -565,7 +730,14 @@ function RenewalBuilderForm({ donors, signatories, initialDonorId }: RenewalBuil
               selectText={promptToSelect}
               onTextSelected={() => setPromptToSelect(null)}
               onOverflowChange={setRunsPastOnePage}
-              onTextChange={mode === "edit" ? (text) => setEditedText(text) : undefined}
+              onTextChange={
+                mode === "edit"
+                  ? (text) => {
+                      setEditedText(text);
+                      setShowWarning(false);
+                    }
+                  : undefined
+              }
             />
           </div>
           {mode === "edit" && (
