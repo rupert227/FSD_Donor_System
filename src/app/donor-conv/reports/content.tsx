@@ -3,7 +3,7 @@
 import ReportsSkeleton from "@/app/donor-conv/reports/skeleton";
 
 import { AppShell } from "@/components/AppShell";
-import { BarChart3, Check, Eye, Info, Loader, RotateCcw } from "lucide-react";
+import { Check, Eye, Info, Loader, RotateCcw } from "lucide-react";
 import { DropdownList, type DropdownOption } from "@/components/prefabs";
 import { Leads } from "@/lib/types";
 import { cn } from "cn";
@@ -195,12 +195,14 @@ export default function ReportsPageContent() {
   };
 
   const resetFiltersAction = () => {
-    setYear(undefined);
+    // Reset goes back to the default: the latest year, everything else "All"
+    const latestYear = report.yearOptions?.[0];
+    setYear(latestYear);
     setDonorType(undefined);
     setTargetCampaign(undefined);
 
     selectedFilters.current.donorType = undefined;
-    selectedFilters.current.year = undefined;
+    selectedFilters.current.year = latestYear?.key;
     selectedFilters.current.targetCampaign = undefined;
 
     setApplyIsEnabled(hasFilterChanges());
@@ -218,7 +220,6 @@ export default function ReportsPageContent() {
         <div className="space-y-5">
           <div className="flex justify-between">
             <div className="flex items-center gap-3">
-              <BarChart3 className="text-brand-primary h-10 w-10" />
               <div>
                 <p className="text-text-primary text-[2rem] leading-[1.25] font-bold">
                   Lead Pipeline Report
@@ -263,7 +264,6 @@ export default function ReportsPageContent() {
               <DropdownList
                 label="Select year"
                 selectedKey={year?.key}
-                deselectOption={{ key: undefined, label: "- Deselect -" }}
                 options={report.yearOptions}
                 onChange={(option) => {
                   selectedFilters.current.year = option.key;
@@ -283,9 +283,10 @@ export default function ReportsPageContent() {
                 </label>
               )}
               <DropdownList
-                label="Select donor type"
+                label="All donor types"
                 selectedKey={donorType?.key}
-                deselectOption={{ key: undefined, label: "- Deselect -" }}
+                deselectOption={{ key: undefined, label: "All donor types" }}
+                deselectAsValue
                 options={report.donorTypeOptions}
                 onChange={(option) => {
                   selectedFilters.current.donorType = option.key;
@@ -305,9 +306,10 @@ export default function ReportsPageContent() {
                 </label>
               )}
               <DropdownList
-                label="Select target campaign"
+                label="All campaigns"
                 selectedKey={targetCampaign?.key}
-                deselectOption={{ key: undefined, label: "- Deselect -" }}
+                deselectOption={{ key: undefined, label: "All campaigns" }}
+                deselectAsValue
                 options={report.targetCampaignOptions}
                 width={14}
                 onChange={(option) => {

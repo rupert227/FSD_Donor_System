@@ -3,7 +3,7 @@
 import ReportsSkeleton from "@/app/donor-care/reports/skeleton";
 
 import { AppShell } from "@/components/AppShell";
-import { BarChart3, Check, Eye, Info, Loader, RotateCcw } from "lucide-react";
+import { Check, Eye, Info, Loader, RotateCcw } from "lucide-react";
 import { Care } from "@/lib/types";
 import { DropdownList, type DropdownOption } from "@/components/prefabs";
 import { cn } from "cn";
@@ -166,6 +166,22 @@ export default function ReportsPageContent() {
     );
   };
 
+  // The two years can never be the same: picking the year the other dropdown holds
+  // swaps them (with two years, 2025 -> 2026 becomes 2026 -> 2025).
+  const pickYear = (which: "base" | "compare", option: DropdownOption) => {
+    const previous = which === "base" ? baseYear : compareYear;
+    const other = which === "base" ? compareYear : baseYear;
+    const nextOther = other?.key === option.key ? previous : other;
+    const nextBase = which === "base" ? option : nextOther;
+    const nextCompare = which === "base" ? nextOther : option;
+
+    selectedFilters.current.baseYear = nextBase?.key;
+    selectedFilters.current.compareYear = nextCompare?.key;
+    setBaseYear(nextBase);
+    setCompareYear(nextCompare);
+    setApplyIsEnabled(hasFilterChanges());
+  };
+
   const applyFiltersAction = async () => {
     setIsApplyingFilters(true);
     setReportIsReady(false);
@@ -197,12 +213,15 @@ export default function ReportsPageContent() {
   };
 
   const resetFiltersAction = () => {
-    setBaseYear(undefined);
-    setCompareYear(undefined);
+    // Reset goes back to the default: latest year vs the year before, all sources
+    const latestYear = report.compareYearOptions?.[0];
+    const previousYear = report.baseYearOptions?.[1] ?? latestYear;
+    setBaseYear(previousYear);
+    setCompareYear(latestYear);
     setSourceOfFunds(undefined);
 
-    selectedFilters.current.baseYear = undefined;
-    selectedFilters.current.compareYear = undefined;
+    selectedFilters.current.baseYear = previousYear?.key;
+    selectedFilters.current.compareYear = latestYear?.key;
     selectedFilters.current.sourceOfFunds = undefined;
 
     setApplyIsEnabled(hasFilterChanges());
@@ -220,7 +239,6 @@ export default function ReportsPageContent() {
         <div className="space-y-5">
           <div className="flex justify-between">
             <div className="flex items-center gap-3">
-              <BarChart3 className="text-brand-primary h-10 w-10" />
               <div>
                 <p className="text-text-primary text-[2rem] leading-[1.25] font-bold">
                   Multi-Year Donation Comparison
@@ -266,13 +284,9 @@ export default function ReportsPageContent() {
               <DropdownList
                 label="Select base year"
                 selectedKey={baseYear?.key}
-                deselectOption={{ key: undefined, label: "- Deselect -" }}
                 options={report.baseYearOptions}
-                onChange={(option) => {
-                  selectedFilters.current.baseYear = option.key;
-                  setBaseYear(option);
-                  setApplyIsEnabled(hasFilterChanges());
-                }}
+                hideSelected
+                onChange={(option) => pickYear("base", option)}
               />
             </div>
             <div>
@@ -288,13 +302,9 @@ export default function ReportsPageContent() {
               <DropdownList
                 label="Select compare year"
                 selectedKey={compareYear?.key}
-                deselectOption={{ key: undefined, label: "- Deselect -" }}
                 options={report.compareYearOptions}
-                onChange={(option) => {
-                  selectedFilters.current.compareYear = option.key;
-                  setCompareYear(option);
-                  setApplyIsEnabled(hasFilterChanges());
-                }}
+                hideSelected
+                onChange={(option) => pickYear("compare", option)}
               />
             </div>
             <div>
@@ -308,9 +318,10 @@ export default function ReportsPageContent() {
                 </label>
               )}
               <DropdownList
-                label="Select source of funds"
+                label="All sources of funds"
                 selectedKey={sourceOfFunds?.key}
-                deselectOption={{ key: undefined, label: "- Deselect -" }}
+                deselectOption={{ key: undefined, label: "All sources of funds" }}
+                deselectAsValue
                 options={report.sourceOfFundsOptions}
                 width={14}
                 onChange={(option) => {
