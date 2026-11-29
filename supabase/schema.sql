@@ -99,7 +99,6 @@ DO $$ BEGIN
   CREATE TYPE payment_method_enum AS ENUM (
     'Bank Transfer',
     'Check Payment',
-    'Direct Deposit',
     'Cash'
   );
 EXCEPTION WHEN duplicate_object THEN null;
@@ -110,7 +109,7 @@ DO $$ BEGIN
   CREATE TYPE treasury_clearance_status_enum AS ENUM (
     'Receipt Verification',
     'Certificate Creation',
-    'Dispatch Prepared',
+    'Dispatch Preparation',
     'Transaction Finalized'
   );
 EXCEPTION WHEN duplicate_object THEN null;
@@ -239,6 +238,7 @@ CREATE TABLE IF NOT EXISTS transactions (
   treasury_clearance_status treasury_clearance_status_enum NOT NULL DEFAULT 'Receipt Verification',
   deposit_clearance_date DATE,
   fulfillment_date DATE,
+  notes TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );

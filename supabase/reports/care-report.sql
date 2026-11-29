@@ -3,9 +3,22 @@ create or replace function public.care_report (
   p_compare_year INTEGER default null,
   p_source_of_funds source_of_funds_enum default null
 ) RETURNS JSONB LANGUAGE SQL as $$
-WITH options AS (
+-- Only the latest two years are offered. With no year picked, compare the latest
+-- year with the one before it
+-- (both all-years would make the Net Difference and Growth Rate always zero).
+WITH latest AS (
+  SELECT COALESCE(MAX(EXTRACT(YEAR FROM transaction_date))::INTEGER, EXTRACT(YEAR FROM NOW())::INTEGER) AS y
+  FROM transactions
+  WHERE transaction_date <= CURRENT_DATE
+),
+pr AS (
   SELECT
-    COALESCE((SELECT jsonb_agg(jsonb_build_object('key', y::TEXT, 'label', y::TEXT) ORDER BY y DESC) FROM (SELECT DISTINCT EXTRACT(YEAR FROM transaction_date)::INTEGER AS y FROM transactions) years), '[]'::JSONB) AS year_options,
+    COALESCE(p_base_year, (SELECT y FROM latest) - 1) AS base_year,
+    COALESCE(p_compare_year, (SELECT y FROM latest)) AS compare_year
+),
+options AS (
+  SELECT
+    COALESCE((SELECT jsonb_agg(jsonb_build_object('key', y::TEXT, 'label', y::TEXT) ORDER BY y DESC) FROM (SELECT y FROM (SELECT DISTINCT EXTRACT(YEAR FROM transaction_date)::INTEGER AS y FROM transactions) all_years WHERE y <= (SELECT l.y FROM latest l) ORDER BY y DESC LIMIT 2) years), '[]'::JSONB) AS year_options,
     COALESCE((SELECT jsonb_agg(jsonb_build_object('key', s, 'label', s) ORDER BY s) FROM (SELECT DISTINCT source_of_funds::TEXT AS s FROM transactions) sources), '[]'::JSONB) AS source_options
 ),
 filtered_transactions AS (
@@ -17,33 +30,34 @@ filtered_transactions AS (
 ),
 aggregates AS (
   SELECT
-    COALESCE(SUM(amount_collected) FILTER (WHERE p_base_year IS NULL OR EXTRACT(YEAR FROM transaction_date)::INTEGER = p_base_year), 0)::NUMERIC AS base_collected,
-    COALESCE(SUM(amount_collected) FILTER (WHERE p_compare_year IS NULL OR EXTRACT(YEAR FROM transaction_date)::INTEGER = p_compare_year), 0)::NUMERIC AS compare_collected,
-    COALESCE(SUM(amount_pledge) FILTER (WHERE p_base_year IS NULL OR EXTRACT(YEAR FROM transaction_date)::INTEGER = p_base_year), 0)::NUMERIC AS base_committed,
-    COALESCE(SUM(amount_pledge) FILTER (WHERE p_compare_year IS NULL OR EXTRACT(YEAR FROM transaction_date)::INTEGER = p_compare_year), 0)::NUMERIC AS compare_committed,
-    COALESCE(SUM(amount_pledge - amount_collected) FILTER (WHERE p_base_year IS NULL OR EXTRACT(YEAR FROM transaction_date)::INTEGER = p_base_year), 0)::NUMERIC AS base_uncollected,
-    COALESCE(SUM(amount_pledge - amount_collected) FILTER (WHERE p_compare_year IS NULL OR EXTRACT(YEAR FROM transaction_date)::INTEGER = p_compare_year), 0)::NUMERIC AS compare_uncollected,
-    COALESCE(AVG(amount_collected) FILTER (WHERE p_base_year IS NULL OR EXTRACT(YEAR FROM transaction_date)::INTEGER = p_base_year), 0)::NUMERIC AS base_mean_donation,
-    COALESCE(AVG(amount_collected) FILTER (WHERE p_compare_year IS NULL OR EXTRACT(YEAR FROM transaction_date)::INTEGER = p_compare_year), 0)::NUMERIC AS compare_mean_donation,
-    COALESCE(SUM(amount_collected) FILTER (WHERE campaign_key = 'healthanddisasterrelief' AND (p_base_year IS NULL OR EXTRACT(YEAR FROM transaction_date)::INTEGER = p_base_year)), 0)::NUMERIC AS base_health,
-    COALESCE(SUM(amount_collected) FILTER (WHERE campaign_key = 'healthanddisasterrelief' AND (p_compare_year IS NULL OR EXTRACT(YEAR FROM transaction_date)::INTEGER = p_compare_year)), 0)::NUMERIC AS compare_health,
-    COALESCE(SUM(amount_collected) FILTER (WHERE campaign_key = 'youthserviceleadership' AND (p_base_year IS NULL OR EXTRACT(YEAR FROM transaction_date)::INTEGER = p_base_year)), 0)::NUMERIC AS base_youth,
-    COALESCE(SUM(amount_collected) FILTER (WHERE campaign_key = 'youthserviceleadership' AND (p_compare_year IS NULL OR EXTRACT(YEAR FROM transaction_date)::INTEGER = p_compare_year)), 0)::NUMERIC AS compare_youth,
-    COALESCE(SUM(amount_collected) FILTER (WHERE campaign_key = 'inkindsocialenterprise' AND (p_base_year IS NULL OR EXTRACT(YEAR FROM transaction_date)::INTEGER = p_base_year)), 0)::NUMERIC AS base_inkind,
-    COALESCE(SUM(amount_collected) FILTER (WHERE campaign_key = 'inkindsocialenterprise' AND (p_compare_year IS NULL OR EXTRACT(YEAR FROM transaction_date)::INTEGER = p_compare_year)), 0)::NUMERIC AS compare_inkind,
-    COALESCE(SUM(amount_collected) FILTER (WHERE campaign_key = 'instituteforstewardship' AND (p_base_year IS NULL OR EXTRACT(YEAR FROM transaction_date)::INTEGER = p_base_year)), 0)::NUMERIC AS base_stewardship,
-    COALESCE(SUM(amount_collected) FILTER (WHERE campaign_key = 'instituteforstewardship' AND (p_compare_year IS NULL OR EXTRACT(YEAR FROM transaction_date)::INTEGER = p_compare_year)), 0)::NUMERIC AS compare_stewardship,
-    COALESCE(SUM(amount_collected) FILTER (WHERE campaign_key = 'atriskrestorativejustice' AND (p_base_year IS NULL OR EXTRACT(YEAR FROM transaction_date)::INTEGER = p_base_year)), 0)::NUMERIC AS base_justice,
-    COALESCE(SUM(amount_collected) FILTER (WHERE campaign_key = 'atriskrestorativejustice' AND (p_compare_year IS NULL OR EXTRACT(YEAR FROM transaction_date)::INTEGER = p_compare_year)), 0)::NUMERIC AS compare_justice,
-    COUNT(*) FILTER (WHERE fulfillment_date IS NOT NULL AND (p_base_year IS NULL OR EXTRACT(YEAR FROM transaction_date)::INTEGER = p_base_year))::NUMERIC AS base_completed,
-    COUNT(*) FILTER (WHERE fulfillment_date IS NOT NULL AND (p_compare_year IS NULL OR EXTRACT(YEAR FROM transaction_date)::INTEGER = p_compare_year))::NUMERIC AS compare_completed,
-    COUNT(*) FILTER (WHERE official_receipt_no IS NOT NULL AND (p_base_year IS NULL OR EXTRACT(YEAR FROM transaction_date)::INTEGER = p_base_year))::NUMERIC AS base_receipts,
-    COUNT(*) FILTER (WHERE official_receipt_no IS NOT NULL AND (p_compare_year IS NULL OR EXTRACT(YEAR FROM transaction_date)::INTEGER = p_compare_year))::NUMERIC AS compare_receipts,
-    COUNT(*) FILTER (WHERE tax_certificate_no IS NOT NULL AND (p_base_year IS NULL OR EXTRACT(YEAR FROM transaction_date)::INTEGER = p_base_year))::NUMERIC AS base_certificates,
-    COUNT(*) FILTER (WHERE tax_certificate_no IS NOT NULL AND (p_compare_year IS NULL OR EXTRACT(YEAR FROM transaction_date)::INTEGER = p_compare_year))::NUMERIC AS compare_certificates,
-    COALESCE(AVG(fulfillment_date - transaction_date) FILTER (WHERE fulfillment_date IS NOT NULL AND (p_base_year IS NULL OR EXTRACT(YEAR FROM transaction_date)::INTEGER = p_base_year)), 0)::NUMERIC AS base_turnaround,
-    COALESCE(AVG(fulfillment_date - transaction_date) FILTER (WHERE fulfillment_date IS NOT NULL AND (p_compare_year IS NULL OR EXTRACT(YEAR FROM transaction_date)::INTEGER = p_compare_year)), 0)::NUMERIC AS compare_turnaround
+    COALESCE(SUM(amount_collected) FILTER (WHERE pr.base_year IS NULL OR EXTRACT(YEAR FROM transaction_date)::INTEGER = pr.base_year), 0)::NUMERIC AS base_collected,
+    COALESCE(SUM(amount_collected) FILTER (WHERE pr.compare_year IS NULL OR EXTRACT(YEAR FROM transaction_date)::INTEGER = pr.compare_year), 0)::NUMERIC AS compare_collected,
+    COALESCE(SUM(amount_pledge) FILTER (WHERE pr.base_year IS NULL OR EXTRACT(YEAR FROM transaction_date)::INTEGER = pr.base_year), 0)::NUMERIC AS base_committed,
+    COALESCE(SUM(amount_pledge) FILTER (WHERE pr.compare_year IS NULL OR EXTRACT(YEAR FROM transaction_date)::INTEGER = pr.compare_year), 0)::NUMERIC AS compare_committed,
+    COALESCE(SUM(amount_pledge - amount_collected) FILTER (WHERE pr.base_year IS NULL OR EXTRACT(YEAR FROM transaction_date)::INTEGER = pr.base_year), 0)::NUMERIC AS base_uncollected,
+    COALESCE(SUM(amount_pledge - amount_collected) FILTER (WHERE pr.compare_year IS NULL OR EXTRACT(YEAR FROM transaction_date)::INTEGER = pr.compare_year), 0)::NUMERIC AS compare_uncollected,
+    COALESCE(AVG(amount_collected) FILTER (WHERE pr.base_year IS NULL OR EXTRACT(YEAR FROM transaction_date)::INTEGER = pr.base_year), 0)::NUMERIC AS base_mean_donation,
+    COALESCE(AVG(amount_collected) FILTER (WHERE pr.compare_year IS NULL OR EXTRACT(YEAR FROM transaction_date)::INTEGER = pr.compare_year), 0)::NUMERIC AS compare_mean_donation,
+    COALESCE(SUM(amount_collected) FILTER (WHERE campaign_key = 'healthanddisasterrelief' AND (pr.base_year IS NULL OR EXTRACT(YEAR FROM transaction_date)::INTEGER = pr.base_year)), 0)::NUMERIC AS base_health,
+    COALESCE(SUM(amount_collected) FILTER (WHERE campaign_key = 'healthanddisasterrelief' AND (pr.compare_year IS NULL OR EXTRACT(YEAR FROM transaction_date)::INTEGER = pr.compare_year)), 0)::NUMERIC AS compare_health,
+    COALESCE(SUM(amount_collected) FILTER (WHERE campaign_key = 'youthservantleadership' AND (pr.base_year IS NULL OR EXTRACT(YEAR FROM transaction_date)::INTEGER = pr.base_year)), 0)::NUMERIC AS base_youth,
+    COALESCE(SUM(amount_collected) FILTER (WHERE campaign_key = 'youthservantleadership' AND (pr.compare_year IS NULL OR EXTRACT(YEAR FROM transaction_date)::INTEGER = pr.compare_year)), 0)::NUMERIC AS compare_youth,
+    COALESCE(SUM(amount_collected) FILTER (WHERE campaign_key = 'inkindsocialenterprise' AND (pr.base_year IS NULL OR EXTRACT(YEAR FROM transaction_date)::INTEGER = pr.base_year)), 0)::NUMERIC AS base_inkind,
+    COALESCE(SUM(amount_collected) FILTER (WHERE campaign_key = 'inkindsocialenterprise' AND (pr.compare_year IS NULL OR EXTRACT(YEAR FROM transaction_date)::INTEGER = pr.compare_year)), 0)::NUMERIC AS compare_inkind,
+    COALESCE(SUM(amount_collected) FILTER (WHERE campaign_key = 'instituteforstewardship' AND (pr.base_year IS NULL OR EXTRACT(YEAR FROM transaction_date)::INTEGER = pr.base_year)), 0)::NUMERIC AS base_stewardship,
+    COALESCE(SUM(amount_collected) FILTER (WHERE campaign_key = 'instituteforstewardship' AND (pr.compare_year IS NULL OR EXTRACT(YEAR FROM transaction_date)::INTEGER = pr.compare_year)), 0)::NUMERIC AS compare_stewardship,
+    COALESCE(SUM(amount_collected) FILTER (WHERE campaign_key = 'atriskrestorativejustice' AND (pr.base_year IS NULL OR EXTRACT(YEAR FROM transaction_date)::INTEGER = pr.base_year)), 0)::NUMERIC AS base_justice,
+    COALESCE(SUM(amount_collected) FILTER (WHERE campaign_key = 'atriskrestorativejustice' AND (pr.compare_year IS NULL OR EXTRACT(YEAR FROM transaction_date)::INTEGER = pr.compare_year)), 0)::NUMERIC AS compare_justice,
+    COUNT(*) FILTER (WHERE fulfillment_date IS NOT NULL AND (pr.base_year IS NULL OR EXTRACT(YEAR FROM transaction_date)::INTEGER = pr.base_year))::NUMERIC AS base_completed,
+    COUNT(*) FILTER (WHERE fulfillment_date IS NOT NULL AND (pr.compare_year IS NULL OR EXTRACT(YEAR FROM transaction_date)::INTEGER = pr.compare_year))::NUMERIC AS compare_completed,
+    COUNT(*) FILTER (WHERE official_receipt_no IS NOT NULL AND (pr.base_year IS NULL OR EXTRACT(YEAR FROM transaction_date)::INTEGER = pr.base_year))::NUMERIC AS base_receipts,
+    COUNT(*) FILTER (WHERE official_receipt_no IS NOT NULL AND (pr.compare_year IS NULL OR EXTRACT(YEAR FROM transaction_date)::INTEGER = pr.compare_year))::NUMERIC AS compare_receipts,
+    COUNT(*) FILTER (WHERE tax_certificate_no IS NOT NULL AND (pr.base_year IS NULL OR EXTRACT(YEAR FROM transaction_date)::INTEGER = pr.base_year))::NUMERIC AS base_certificates,
+    COUNT(*) FILTER (WHERE tax_certificate_no IS NOT NULL AND (pr.compare_year IS NULL OR EXTRACT(YEAR FROM transaction_date)::INTEGER = pr.compare_year))::NUMERIC AS compare_certificates,
+    COALESCE(AVG(fulfillment_date - transaction_date) FILTER (WHERE fulfillment_date IS NOT NULL AND (pr.base_year IS NULL OR EXTRACT(YEAR FROM transaction_date)::INTEGER = pr.base_year)), 0)::NUMERIC AS base_turnaround,
+    COALESCE(AVG(fulfillment_date - transaction_date) FILTER (WHERE fulfillment_date IS NOT NULL AND (pr.compare_year IS NULL OR EXTRACT(YEAR FROM transaction_date)::INTEGER = pr.compare_year)), 0)::NUMERIC AS compare_turnaround
   FROM filtered_transactions
+  CROSS JOIN pr
 ),
 metrics AS (
   SELECT
@@ -65,8 +79,8 @@ metrics AS (
 )
 SELECT jsonb_build_object(
   'timestamp', to_char(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
-  'baseYear', p_base_year::TEXT,
-  'compareYear', p_compare_year::TEXT,
+  'baseYear', pr.base_year::TEXT,
+  'compareYear', pr.compare_year::TEXT,
   'sourceOfFunds', p_source_of_funds::TEXT,
   'baseYearOptions', o.year_options,
   'compareYearOptions', o.year_options,
@@ -81,7 +95,7 @@ SELECT jsonb_build_object(
     ),
     'campaignAllocations', jsonb_build_object(
       'healthAndDisasterRelief', jsonb_build_array(m.base_health, m.compare_health, m.diff_health, CASE WHEN m.base_health = 0 THEN 0 ELSE m.diff_health / ABS(m.base_health) END),
-      'youthServiceLeadership', jsonb_build_array(m.base_youth, m.compare_youth, m.diff_youth, CASE WHEN m.base_youth = 0 THEN 0 ELSE m.diff_youth / ABS(m.base_youth) END),
+      'youthServantLeadership', jsonb_build_array(m.base_youth, m.compare_youth, m.diff_youth, CASE WHEN m.base_youth = 0 THEN 0 ELSE m.diff_youth / ABS(m.base_youth) END),
       'inKindSocialEnterprise', jsonb_build_array(m.base_inkind, m.compare_inkind, m.diff_inkind, CASE WHEN m.base_inkind = 0 THEN 0 ELSE m.diff_inkind / ABS(m.base_inkind) END),
       'instituteForStewardship', jsonb_build_array(m.base_stewardship, m.compare_stewardship, m.diff_stewardship, CASE WHEN m.base_stewardship = 0 THEN 0 ELSE m.diff_stewardship / ABS(m.base_stewardship) END),
       'atRiskRestorativeJustice', jsonb_build_array(m.base_justice, m.compare_justice, m.diff_justice, CASE WHEN m.base_justice = 0 THEN 0 ELSE m.diff_justice / ABS(m.base_justice) END),
@@ -96,5 +110,6 @@ SELECT jsonb_build_object(
   )
 )
 FROM metrics m
-CROSS JOIN options o;
+CROSS JOIN options o
+CROSS JOIN pr;
 $$;

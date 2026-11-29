@@ -73,13 +73,12 @@ export type SourceOfFundsEnum =
 export type PaymentMethodEnum =
   | 'Bank Transfer'
   | 'Check Payment'
-  | 'Direct Deposit'
   | 'Cash'
 
 export type TreasuryClearanceStatusEnum =
   | 'Receipt Verification'
   | 'Certificate Creation'
-  | 'Dispatch Prepared'
+  | 'Dispatch Preparation'
   | 'Transaction Finalized'
 
 export type DeliveryPreferenceEnum =
@@ -167,6 +166,7 @@ export interface Transaction {
   treasury_clearance_status: TreasuryClearanceStatusEnum
   deposit_clearance_date: string | null
   fulfillment_date: string | null
+  notes: string | null
   created_at: string
   updated_at: string
 }

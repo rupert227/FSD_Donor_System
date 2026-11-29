@@ -3,9 +3,13 @@ create or replace function public.retention_report (
   p_target_campaign target_campaign_enum default null,
   p_engagement_status engagement_status_enum default null
 ) RETURNS JSONB LANGUAGE SQL as $$
-WITH options AS (
+-- With no year picked, show the latest year (not all years combined)
+WITH pr AS (
+  SELECT COALESCE(p_year, (SELECT MAX(EXTRACT(YEAR FROM created_at))::INTEGER FROM donor_profiles WHERE created_at <= NOW()), EXTRACT(YEAR FROM NOW())::INTEGER) AS year
+),
+options AS (
   SELECT
-    COALESCE((SELECT jsonb_agg(jsonb_build_object('key', y::TEXT, 'label', y::TEXT) ORDER BY y DESC) FROM (SELECT EXTRACT(YEAR FROM created_at)::INTEGER AS y FROM donor_profiles UNION SELECT EXTRACT(YEAR FROM transaction_date)::INTEGER AS y FROM transactions) years), '[]'::JSONB) AS year_options,
+    COALESCE((SELECT jsonb_agg(jsonb_build_object('key', y::TEXT, 'label', y::TEXT) ORDER BY y DESC) FROM (SELECT DISTINCT EXTRACT(YEAR FROM created_at)::INTEGER AS y FROM donor_profiles) years), '[]'::JSONB) AS year_options,
     COALESCE((SELECT jsonb_agg(jsonb_build_object('key', c, 'label', c) ORDER BY c) FROM (SELECT DISTINCT target_campaign::TEXT AS c FROM donor_profiles) campaigns), '[]'::JSONB) AS target_campaign_options,
     COALESCE((SELECT jsonb_agg(jsonb_build_object('key', e, 'label', e) ORDER BY e) FROM (SELECT DISTINCT engagement_status::TEXT AS e FROM donor_profiles) engagements), '[]'::JSONB) AS engagement_status_options
 ),
@@ -33,7 +37,7 @@ donor_agg AS (
     SELECT *,
       EXTRACT(QUARTER FROM created_at)::INTEGER AS quarter
     FROM filtered_donors
-    WHERE p_year IS NULL OR EXTRACT(YEAR FROM created_at)::INTEGER = p_year
+    WHERE (SELECT year FROM pr) IS NULL OR EXTRACT(YEAR FROM created_at)::INTEGER = (SELECT year FROM pr)
   ) donors
   GROUP BY GROUPING SETS ((quarter), ())
 ),
@@ -50,7 +54,9 @@ transaction_agg AS (
       EXTRACT(QUARTER FROM t.transaction_date)::INTEGER AS quarter
     FROM transactions t
     INNER JOIN filtered_donors d ON d.id = t.donor_id
-    WHERE (p_year IS NULL OR EXTRACT(YEAR FROM t.transaction_date)::INTEGER = p_year)
+    WHERE ((SELECT year FROM pr) IS NULL OR EXTRACT(YEAR FROM t.transaction_date)::INTEGER = (SELECT year FROM pr))
+      -- Only the years the donor records cover, the same years the filter offers
+      AND EXTRACT(YEAR FROM t.transaction_date)::INTEGER >= (SELECT MIN(EXTRACT(YEAR FROM created_at))::INTEGER FROM donor_profiles)
       AND (p_target_campaign IS NULL OR t.campaign_name = p_target_campaign)
   ) tx
   GROUP BY GROUPING SETS ((quarter), ())
@@ -113,7 +119,7 @@ summary AS (
 )
 SELECT jsonb_build_object(
   'timestamp', to_char(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
-  'year', p_year::TEXT,
+  'year', (SELECT year FROM pr)::TEXT,
   'targetCampaign', p_target_campaign::TEXT,
   'engagementStatus', p_engagement_status::TEXT,
   'yearOptions', o.year_options,

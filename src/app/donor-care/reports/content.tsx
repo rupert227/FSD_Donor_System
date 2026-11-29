@@ -3,7 +3,7 @@
 import ReportsSkeleton from "@/app/donor-care/reports/skeleton";
 
 import { AppShell } from "@/components/AppShell";
-import { BarChart3, Check, Eye, Info, Loader, RotateCcw } from "lucide-react";
+import { Check, Eye, Info, Loader, RotateCcw } from "lucide-react";
 import { Care } from "@/lib/types";
 import { DropdownList, type DropdownOption } from "@/components/prefabs";
 import { cn } from "cn";
@@ -166,6 +166,22 @@ export default function ReportsPageContent() {
     );
   };
 
+  // The two years can never be the same: picking the year the other dropdown holds
+  // swaps them (with two years, 2025 -> 2026 becomes 2026 -> 2025).
+  const pickYear = (which: "base" | "compare", option: DropdownOption) => {
+    const previous = which === "base" ? baseYear : compareYear;
+    const other = which === "base" ? compareYear : baseYear;
+    const nextOther = other?.key === option.key ? previous : other;
+    const nextBase = which === "base" ? option : nextOther;
+    const nextCompare = which === "base" ? nextOther : option;
+
+    selectedFilters.current.baseYear = nextBase?.key;
+    selectedFilters.current.compareYear = nextCompare?.key;
+    setBaseYear(nextBase);
+    setCompareYear(nextCompare);
+    setApplyIsEnabled(hasFilterChanges());
+  };
+
   const applyFiltersAction = async () => {
     setIsApplyingFilters(true);
     setReportIsReady(false);
@@ -197,21 +213,18 @@ export default function ReportsPageContent() {
   };
 
   const resetFiltersAction = () => {
-    setBaseYear(undefined);
-    setCompareYear(undefined);
+    // Reset goes back to the default: latest year vs the year before, all sources
+    const latestYear = report.compareYearOptions?.[0];
+    const previousYear = report.baseYearOptions?.[1] ?? latestYear;
+    setBaseYear(previousYear);
+    setCompareYear(latestYear);
     setSourceOfFunds(undefined);
 
-    selectedFilters.current.baseYear = undefined;
-    selectedFilters.current.compareYear = undefined;
+    selectedFilters.current.baseYear = previousYear?.key;
+    selectedFilters.current.compareYear = latestYear?.key;
     selectedFilters.current.sourceOfFunds = undefined;
 
-    setApplyIsEnabled(
-      appliedFilters.current.baseYear != selectedFilters.current.baseYear ||
-        appliedFilters.current.compareYear !=
-          selectedFilters.current.compareYear ||
-        appliedFilters.current.sourceOfFunds !=
-          selectedFilters.current.sourceOfFunds,
-    );
+    setApplyIsEnabled(hasFilterChanges());
   };
 
   if (!pageIsReady) {
@@ -226,7 +239,6 @@ export default function ReportsPageContent() {
         <div className="space-y-5">
           <div className="flex justify-between">
             <div className="flex items-center gap-3">
-              <BarChart3 className="text-brand-primary h-10 w-10" />
               <div>
                 <p className="text-text-primary text-[2rem] leading-[1.25] font-bold">
                   Multi-Year Donation Comparison
@@ -250,9 +262,9 @@ export default function ReportsPageContent() {
                   type="button"
                   disabled={!canGeneratePDF || !reportIsReady}
                   onClick={generatePDFAction}
-                  className="border-border-soft text-text-primary enabled:hover:bg-surface-soft-hover bg-surface-white rounded-button disabled:opacity-button-disabled flex h-9 cursor-pointer items-center gap-1 border px-3 py-2 text-[0.75rem] font-medium disabled:cursor-not-allowed"
+                  className="text-surface-white bg-brand-primary rounded-button disabled:opacity-button-disabled flex h-9 cursor-pointer items-center gap-1 px-3 py-2 text-[0.75rem] font-medium enabled:hover:opacity-75 disabled:cursor-not-allowed"
                 >
-                  <Eye className="h-5 w-5" />
+                  <Eye className="text-surface-white h-4 w-4 shrink-0" />
                   Generate PDF
                 </button>
               </div>
@@ -272,13 +284,9 @@ export default function ReportsPageContent() {
               <DropdownList
                 label="Select base year"
                 selectedKey={baseYear?.key}
-                deselectOption={{ key: undefined, label: "- Deselect -" }}
                 options={report.baseYearOptions}
-                onChange={(option) => {
-                  selectedFilters.current.baseYear = option.key;
-                  setBaseYear(option);
-                  setApplyIsEnabled(hasFilterChanges());
-                }}
+                hideSelected
+                onChange={(option) => pickYear("base", option)}
               />
             </div>
             <div>
@@ -294,13 +302,9 @@ export default function ReportsPageContent() {
               <DropdownList
                 label="Select compare year"
                 selectedKey={compareYear?.key}
-                deselectOption={{ key: undefined, label: "- Deselect -" }}
                 options={report.compareYearOptions}
-                onChange={(option) => {
-                  selectedFilters.current.compareYear = option.key;
-                  setCompareYear(option);
-                  setApplyIsEnabled(hasFilterChanges());
-                }}
+                hideSelected
+                onChange={(option) => pickYear("compare", option)}
               />
             </div>
             <div>
@@ -314,9 +318,10 @@ export default function ReportsPageContent() {
                 </label>
               )}
               <DropdownList
-                label="Select source of funds"
+                label="All sources of funds"
                 selectedKey={sourceOfFunds?.key}
-                deselectOption={{ key: undefined, label: "- Deselect -" }}
+                deselectOption={{ key: undefined, label: "All sources of funds" }}
+                deselectAsValue
                 options={report.sourceOfFundsOptions}
                 width={14}
                 onChange={(option) => {
@@ -333,20 +338,19 @@ export default function ReportsPageContent() {
                   !applyIsEnabled || isApplyingFilters || !reportIsReady
                 }
                 onClick={applyFiltersAction}
-                className="border-border-soft text-text-primary enabled:hover:bg-surface-soft-hover bg-surface-white rounded-button disabled:opacity-button-disabled flex h-9 cursor-pointer items-center gap-1 border px-3 py-2 text-[0.75rem] disabled:cursor-not-allowed"
+                className="text-surface-white bg-brand-primary rounded-button disabled:opacity-button-disabled flex h-9 cursor-pointer items-center gap-1 px-3 py-2 text-[0.75rem] font-medium enabled:hover:opacity-75 disabled:cursor-not-allowed"
               >
-                <Check className="text-text-secondary h-4 w-4 shrink-0" />
+                <Check className="text-surface-white h-4 w-4 shrink-0" />
                 Apply
               </button>
               <button
                 type="button"
                 onClick={resetFiltersAction}
-                className="border-border-soft text-text-primary hover:bg-surface-soft-hover rounded-button flex h-9 cursor-pointer items-center gap-1 border px-3 py-2 text-[0.75rem]"
+                className="border-border-soft bg-surface-white text-text-primary hover:bg-surface-soft-hover rounded-button flex h-9 cursor-pointer items-center gap-1 border px-3 py-2 text-[0.75rem]"
               >
                 <RotateCcw className="text-text-secondary h-4 w-4 shrink-0" />
-                Reset Filters
+                Reset
               </button>
-
               {isApplyingFilters && (
                 <div className="flex items-center justify-center gap-1 overflow-hidden">
                   <Loader className="text-brand-primary h-4 w-4 shrink-0 animate-spin" />

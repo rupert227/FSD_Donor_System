@@ -2,35 +2,63 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient as createServerSupabase } from "@/lib/supabase/server";
-import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import type { LeadDetail } from "@supabase/seeds/prospects-seed";
 import type { PipelineStatusEnum } from "@/types";
 
 /**
- * Creates an admin Supabase client using the service role key for
- * reliable server-side persistence when session cookies are unavailable.
- */
-function getAdminSupabase() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
-  const serviceKey =
-    process.env.SUPABASE_SERVICE_ROLE_KEY ||
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
-  return createSupabaseClient(url, serviceKey);
-}
-
-/**
- * Get Supabase client - uses authenticated server client first, falling back to admin client.
+ * The signed-in user's Supabase client. There is no admin fallback: without a
+ * session the database's access rules (RLS) apply and nothing is read or written.
  */
 async function getSupabase() {
-  try {
-    const client = await createServerSupabase();
-    // Test if session exists
-    const { data } = await client.auth.getSession();
-    if (data?.session) return client;
-  } catch {
-    // If running in context without cookies or auth session
-  }
-  return getAdminSupabase();
+  return createServerSupabase();
+}
+
+const DONOR_TYPES = ["corporate", "individual", "community", "international"];
+const LEAD_SOURCES = ["Research", "Booths", "Direct Call", "Referral", "Walk-in"];
+const CAMPAIGNS = [
+  "Health and Disaster Relief",
+  "Youth Servant Leadership",
+  "In-Kind Social Enterprise",
+  "At-Risk Restorative Justice",
+  "Institute for Stewardship",
+];
+
+/**
+ * A secured prospect already has a donor account in Donor Retention, so its
+ * stage can't be moved back.
+ */
+function securedLockError(
+  current: string | null | undefined,
+  next: string,
+): string | null {
+  return current === "Secured Donor" && next !== "Secured Donor"
+    ? "This prospect is already a secured donor, so its stage can't be changed."
+    : null;
+}
+
+/** The same checks for Add and Edit, so a blank dropdown never reaches the database. */
+function validateProspect(input: {
+  prospectName: string;
+  donorType: string;
+  leadSource: string;
+  contactPerson: string;
+  phone: string;
+  targetCampaign: string;
+  targetAmount: string | number;
+  assignedOfficer?: string;
+}): string | null {
+  const missing =
+    !input.prospectName?.trim() ||
+    !DONOR_TYPES.includes((input.donorType || "").toLowerCase()) ||
+    !LEAD_SOURCES.includes(input.leadSource) ||
+    !input.contactPerson?.trim() ||
+    !input.phone?.trim() ||
+    !CAMPAIGNS.includes(input.targetCampaign) ||
+    String(input.targetAmount ?? "").trim() === "" ||
+    !input.assignedOfficer?.trim();
+  if (missing) return "Fill in all fields marked with *.";
+  if (!(Number(input.targetAmount) > 0)) return "Target amount must be more than 0.";
+  return null;
 }
 
 function mapDbToLeadDetail(row: Record<string, any>): LeadDetail {
@@ -53,7 +81,7 @@ function mapDbToLeadDetail(row: Record<string, any>): LeadDetail {
     pipeline_status: row.pipeline_status,
     probability: String(row.probability_score ?? 20) as any,
     probability_score: Number(row.probability_score ?? 20),
-    assigned_officer: row.assigned_officer || "Officer J. Reyes",
+    assigned_officer: row.assigned_officer || "",
     action_plan: row.next_step_action_plan || "",
     next_step_action_plan: row.next_step_action_plan || "",
     target_followup_date: row.target_followup_date ?? null,
@@ -132,17 +160,26 @@ export interface CreateProspectInput {
 }
 
 /**
- * Create a new prospect in `lead_prospects` and log an intake notification.
+ * Create a new prospect in `lead_prospects` (the database notifies the assigned officer).
  */
 export async function createProspect(input: CreateProspectInput): Promise<{
   success: boolean;
   data?: LeadDetail;
   error?: string;
 }> {
+  const invalid = validateProspect(input);
+  if (invalid) return { success: false, error: invalid };
   try {
     const supabase = await getSupabase();
 
-    const rawDonorType = (input.donorType || "corporate").toLowerCase();
+    // The officer link (used by the proposal letter), kept in step with the name.
+    const { data: officerProfile } = await supabase
+      .from("officer_profiles")
+      .select("id")
+      .eq("full_name", input.assignedOfficer)
+      .maybeSingle();
+
+    const rawDonorType = input.donorType.toLowerCase();
     const titleDonorType = rawDonorType.charAt(0).toUpperCase() + rawDonorType.slice(1);
 
     const payload = {
@@ -159,7 +196,8 @@ export async function createProspect(input: CreateProspectInput): Promise<{
       target_amount: Number(input.targetAmount) || 0,
       pipeline_status: input.pipelineStatus || "New Lead",
       probability_score: Number(input.probability) || 20,
-      assigned_officer: input.assignedOfficer || "Officer J. Reyes",
+      assigned_officer: input.assignedOfficer,
+      assigned_officer_id: officerProfile?.id ?? null,
       target_followup_date: input.followupDate || null,
       next_step_action_plan: input.actionPlan?.trim() || null,
     };
@@ -186,15 +224,16 @@ export async function createProspect(input: CreateProspectInput): Promise<{
       return { success: false, error: error?.message || "Failed to insert" };
     }
 
-    // Create intake notification
-    await supabase.from("notifications").insert({
-      title: "New Prospect Intake",
-      message: `${input.prospectName} added by ${input.assignedOfficer || "Officer J. Reyes"} under ${input.targetCampaign}.`,
-      module: "Donor Conversion",
-      type: "prospect",
-      assigned_officer: input.assignedOfficer || "Officer J. Reyes",
-      link_url: `/donor-conv/prospects/edit-prospect?id=${data.id}`,
+    // The first History entry: the stage the prospect starts at
+    const { error: historyError } = await supabase.from("lead_outreach_activities").insert({
+      prospect_id: data.id,
+      status: payload.pipeline_status,
+      followup_date: payload.target_followup_date,
+      notes: payload.next_step_action_plan ?? "",
     });
+    if (historyError) {
+      console.error("Error recording the first history entry:", historyError);
+    }
 
     revalidatePath("/donor-conv/prospects");
     revalidatePath("/donor-conv/prospects/pipeline-board");
@@ -233,6 +272,8 @@ export async function updateProspect(
   input: UpdateProspectInput
 ): Promise<{ success: boolean; error?: string }> {
   const numericId = Number(id);
+  const invalid = validateProspect(input);
+  if (invalid) return { success: false, error: invalid };
   try {
     const supabase = await getSupabase();
 
@@ -243,7 +284,7 @@ export async function updateProspect(
       .eq("full_name", input.assignedOfficer)
       .maybeSingle();
 
-    const rawDonorType = (input.donorType || "corporate").toLowerCase();
+    const rawDonorType = input.donorType.toLowerCase();
     const titleDonorType = rawDonorType.charAt(0).toUpperCase() + rawDonorType.slice(1);
 
     const payload = {
@@ -273,6 +314,9 @@ export async function updateProspect(
       .eq("id", numericId)
       .maybeSingle();
 
+    const locked = securedLockError(existingLead?.pipeline_status, input.pipelineStatus);
+    if (locked) return { success: false, error: locked };
+
     let { error } = await supabase
       .from("lead_prospects")
       .update(payload)
@@ -294,12 +338,19 @@ export async function updateProspect(
 
     // Auto-record in lead_outreach_activities when status changes or new action plan is set
     if (existingLead && existingLead.pipeline_status !== input.pipelineStatus) {
-      await supabase.from("lead_outreach_activities").insert({
+      const { error: historyError } = await supabase.from("lead_outreach_activities").insert({
         prospect_id: numericId,
         status: input.pipelineStatus,
         followup_date: input.followupDate || null,
         notes: input.actionPlan?.trim() || "",
       });
+      if (historyError) {
+        console.error("Error recording stage change:", historyError);
+        return {
+          success: false,
+          error: `The profile was saved, but the History entry wasn't: ${historyError.message}`,
+        };
+      }
     }
 
     revalidatePath("/donor-conv/prospects");
@@ -323,6 +374,14 @@ export async function updateProspectStage(
   const numericId = Number(id);
   try {
     const supabase = await getSupabase();
+    const { data: current } = await supabase
+      .from("lead_prospects")
+      .select("pipeline_status")
+      .eq("id", numericId)
+      .maybeSingle();
+    const locked = securedLockError(current?.pipeline_status, targetStage);
+    if (locked) return { success: false, error: locked };
+
     const { error } = await supabase
       .from("lead_prospects")
       .update({ pipeline_status: targetStage })
@@ -334,11 +393,18 @@ export async function updateProspectStage(
     }
 
     // Auto-log stage transition in lead_outreach_activities
-    await supabase.from("lead_outreach_activities").insert({
+    const { error: historyError } = await supabase.from("lead_outreach_activities").insert({
       prospect_id: numericId,
       status: targetStage,
       notes: "",
     });
+    if (historyError) {
+      console.error("Error recording stage change:", historyError);
+      return {
+        success: false,
+        error: `The stage was saved, but the History entry wasn't: ${historyError.message}`,
+      };
+    }
 
     revalidatePath("/donor-conv/prospects");
     revalidatePath("/donor-conv/prospects/pipeline-board");
@@ -371,8 +437,20 @@ export async function recordOutreachActivity(
   }
 ): Promise<{ success: boolean; error?: string }> {
   const numericId = Number(prospectId);
+  if (!activity.notes.trim()) {
+    return { success: false, error: "Enter the outreach notes." };
+  }
   try {
     const supabase = await getSupabase();
+
+    const { data: current } = await supabase
+      .from("lead_prospects")
+      .select("pipeline_status")
+      .eq("id", numericId)
+      .maybeSingle();
+    if (!current) return { success: false, error: "That prospect was not found." };
+    const locked = securedLockError(current.pipeline_status, activity.status);
+    if (locked) return { success: false, error: locked };
 
     // 1. Insert into lead_outreach_activities
     const { error: actError } = await supabase
@@ -407,6 +485,10 @@ export async function recordOutreachActivity(
 
     if (updateError) {
       console.error("Error updating prospect after outreach:", updateError);
+      return {
+        success: false,
+        error: `The outreach was logged, but the prospect wasn't updated: ${updateError.message}`,
+      };
     }
 
     revalidatePath("/donor-conv/prospects");
@@ -462,41 +544,6 @@ export async function getOutreachActivities(
   } catch (err) {
     console.error("Error fetching outreach activities:", err);
     return [];
-  }
-}
-
-/**
- * Notify Donor Care division when a prospect is marked as Secured Donor.
- */
-export async function notifyDonorCareSecured(
-  prospectId: number | string,
-  prospectName: string,
-  targetAmount: number | string
-): Promise<{ success: boolean; error?: string }> {
-  try {
-    const supabase = await getSupabase();
-    const formattedAmount = Number(targetAmount || 0).toLocaleString("en-US", {
-      minimumFractionDigits: 2,
-    });
-
-    const { error } = await supabase.from("notifications").insert({
-      title: "Notice to Donor Care: Secured Donor",
-      message: `Notice sent to Donor Care to process transaction for "${prospectName}" for ₱${formattedAmount}.`,
-      module: "Donor Care",
-      type: "care_notice",
-      is_alert: true,
-      link_url: `/donor-conv/prospects/edit-prospect?id=${prospectId}`,
-    });
-
-    if (error) {
-      console.error("Error creating secured notification:", error);
-      return { success: false, error: error.message };
-    }
-
-    return { success: true };
-  } catch (err: any) {
-    console.error("Error dispatching secured notification:", err);
-    return { success: false, error: err.message };
   }
 }
 
@@ -623,109 +670,5 @@ export async function saveGeneratedProposal(input: {
   } catch (err: any) {
     console.error("Error saving generated proposal:", err);
     return { success: false, error: err.message };
-  }
-}
-
-export interface LiveNotificationItem {
-  id: string;
-  title: string;
-  message: string;
-  module: "Donor Conversion" | "Donor Retention" | "Donor Care" | "System";
-  time: string;
-  dateGroup: "TODAY" | "YESTERDAY";
-  read: boolean;
-  type:
-    | "recommitted"
-    | "prospect"
-    | "care_notice"
-    | "receipt"
-    | "proposal"
-    | "followup_due"
-    | "overdue"
-    | "system";
-  isAlert?: boolean;
-  assignedOfficer?: string;
-  linkUrl?: string;
-}
-
-/**
- * Fetch live system notifications from Supabase `notifications`.
- */
-export async function getLiveNotifications(): Promise<LiveNotificationItem[]> {
-  try {
-    const supabase = await getSupabase();
-    const { data, error } = await supabase
-      .from("notifications")
-      .select("*")
-      .order("created_at", { ascending: false });
-
-    if (error || !data) {
-      console.warn("Failed to fetch notifications from Supabase:", error?.message);
-      return [];
-    }
-
-    const now = new Date();
-    return data.map((n) => {
-      const dt = new Date(n.created_at);
-      const isToday = dt.toDateString() === now.toDateString();
-      const timeStr = dt.toLocaleTimeString("en-US", {
-        hour: "numeric",
-        minute: "2-digit",
-        hour12: true,
-      });
-
-      return {
-        id: String(n.id),
-        title: n.title,
-        message: n.message,
-        module: n.module as any,
-        time: timeStr,
-        dateGroup: isToday ? "TODAY" : "YESTERDAY",
-        read: Boolean(n.is_read),
-        type: n.type as any,
-        isAlert: Boolean(n.is_alert),
-        assignedOfficer: n.assigned_officer || undefined,
-        linkUrl: n.link_url || undefined,
-      };
-    });
-  } catch (err) {
-    console.error("Error loading notifications:", err);
-    return [];
-  }
-}
-
-/**
- * Mark a single notification as read in Supabase.
- */
-export async function markNotificationAsRead(id: string | number): Promise<boolean> {
-  try {
-    const supabase = await getSupabase();
-    const { error } = await supabase
-      .from("notifications")
-      .update({ is_read: true })
-      .eq("id", Number(id));
-
-    return !error;
-  } catch (err) {
-    console.error("Error marking notification as read:", err);
-    return false;
-  }
-}
-
-/**
- * Mark all notifications as read in Supabase.
- */
-export async function markAllNotificationsAsRead(): Promise<boolean> {
-  try {
-    const supabase = await getSupabase();
-    const { error } = await supabase
-      .from("notifications")
-      .update({ is_read: true })
-      .eq("is_read", false);
-
-    return !error;
-  } catch (err) {
-    console.error("Error marking all notifications as read:", err);
-    return false;
   }
 }

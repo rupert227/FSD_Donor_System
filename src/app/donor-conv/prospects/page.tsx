@@ -49,7 +49,6 @@ import { useUserRole } from "@/lib/use-user-role";
 
 const pageName = "Prospects";
 const PAGE_SIZE = 10;
-const CURRENT_OFFICER = "Officer J. Reyes";
 
 export const ALL_PIPELINE_STAGES: PipelineStatusEnum[] = [
   "New Lead",
@@ -101,13 +100,6 @@ const LEAD_SOURCE_FILTER_OPTIONS = [
   { label: "Research", value: "Research" },
   { label: "Booths", value: "Booths" },
   { label: "Walk-in", value: "Walk-in" },
-];
-
-const OFFICER_FILTER_OPTIONS = [
-  { label: "All assigned officers", value: "all" },
-  { label: "Officer J. Reyes", value: "Officer J. Reyes" },
-  { label: "Officer A. Tan", value: "Officer A. Tan" },
-  { label: "Officer M. Cruz", value: "Officer M. Cruz" },
 ];
 
 export interface ProspectFilters {
@@ -314,7 +306,7 @@ export default function ProspectsPage() {
   const { role, officerName, canWriteModule } = useUserRole();
   const canWrite = canWriteModule("donor-conv");
   const isConversionOfficer = role === "Conversion Officer";
-  const myOfficerFilterName = officerName || CURRENT_OFFICER;
+  const myOfficerFilterName = officerName ?? "";
 
   const router = useRouter();
   const today = useToday();
