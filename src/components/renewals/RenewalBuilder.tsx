@@ -9,6 +9,7 @@ import {
   FileText,
   Minus,
   RotateCcw,
+  Send,
   TriangleAlert,
 } from "lucide-react";
 import { cn } from "cn";
@@ -121,7 +122,14 @@ function RenewalBuilderForm({
   // and whether the "check before generating" warning is open.
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [savedRenewalId, setSavedRenewalId] = useState<number | null>(null);
+  // The renewal saved in this visit, and the donor's latest saved renewal loaded from the
+  // database. Each keeps its donor id, so they are only shown for that donor.
+  const [savedRenewal, setSavedRenewal] = useState<{ donorId: number; id: number } | null>(null);
+  const [existingRenewal, setExistingRenewal] = useState<{
+    donorId: number;
+    id: number;
+    status: string;
+  } | null>(null);
   const [showWarning, setShowWarning] = useState(false);
   const [donorId, setDonorId] = useState<number | null>(
     initialDonorId && donors.some((d) => d.id === initialDonorId) ? initialDonorId : null,
@@ -150,6 +158,10 @@ function RenewalBuilderForm({
   const [showAllRecord, setShowAllRecord] = useState(false);
   // A prompt the officer clicked in the checklist; the text box selects it.
   const [promptToSelect, setPromptToSelect] = useState<string | null>(null);
+
+  // Only what belongs to the donor on screen counts; switching donors hides the rest.
+  const savedRenewalId = savedRenewal?.donorId === donorId ? savedRenewal.id : null;
+  const loadedRenewal = existingRenewal?.donorId === donorId ? existingRenewal : null;
 
   const donor = donorId ? donors.find((d) => d.id === donorId) : undefined;
   const template = renewalTemplates.find((t) => t.id === templateId) ?? renewalTemplates[0];
@@ -203,6 +215,29 @@ function RenewalBuilderForm({
     };
   }, [fileName]);
 
+  // Load the latest saved renewal for the selected donor (for the banner). State is only set
+  // in the async callback, and it keeps the donor id, so a slow answer for a donor the
+  // officer already left is never shown for the new one.
+  useEffect(() => {
+    if (!donorId) return;
+    let cancelled = false;
+    createClient()
+      .from("renewals")
+      .select("id, status")
+      .eq("donor_id", donorId)
+      .order("id", { ascending: false })
+      .limit(1)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (!cancelled) {
+          setExistingRenewal(data ? { donorId, id: data.id, status: data.status } : null);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [donorId, savedRenewal]);
+
   // The officer's edits win; otherwise show the generated text.
   const letterText = editedText ?? generatedText;
   const hasEdits = editedText !== null && editedText !== generatedText;
@@ -242,7 +277,7 @@ function RenewalBuilderForm({
     if (!donor || !canGenerate) return;
     setShowWarning(false);
     setSaveError(null);
-    setSavedRenewalId(null);
+    setSavedRenewal(null);
     if (!date) {
       setSaveError("Pick a letter date before generating.");
       return;
@@ -283,7 +318,7 @@ function RenewalBuilderForm({
       );
     }
     setSaving(false);
-    setSavedRenewalId(renewal.id);
+    setSavedRenewal({ donorId: donor.id, id: renewal.id });
     showToast({
       title: "Renewal Generated",
       message: `Renewal letter saved for ${donor.donor_name}.`,
@@ -300,6 +335,10 @@ function RenewalBuilderForm({
     generate();
   }
 
+  // The renewal the banner is about: the one just saved, else the latest saved one.
+  const activeRenewalId = savedRenewalId ?? loadedRenewal?.id ?? null;
+  const renewalStatus = savedRenewalId ? "Generated" : (loadedRenewal?.status ?? null);
+
   // Commits the typed amount (on blur or Enter).
   function commitAmount() {
     if (amountDraft === null) return;
@@ -310,6 +349,29 @@ function RenewalBuilderForm({
 
   return (
     <div className="focus-scope ui-motion mt-5 space-y-4 print:mt-0 print:block">
+      {/* Banner when this donor already has a saved renewal or one was just generated */}
+      {activeRenewalId && (
+        <div className="no-print flex items-center justify-between gap-4 rounded-lg border border-[#e3dfdf] bg-white px-4 py-3 shadow-xs">
+          <div>
+            <h2 className="text-xs font-semibold text-[#1c1a1a]">
+              {renewalStatus === "Sent" ? "Renewal Sent" : "Renewal Ready"}
+            </h2>
+            <p className="mt-0.5 text-[11px] text-[#5c5757]">
+              {renewalStatus === "Sent"
+                ? `A renewal letter was already sent to ${donor?.donor_name ?? "this donor"}.`
+                : `A renewal letter is saved for ${donor?.donor_name ?? "this donor"}. You can proceed to send it.`}
+            </p>
+          </div>
+          <Link
+            href={`/donor-retn/renewals/send-renewal?renewalId=${activeRenewalId}`}
+            className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-md bg-[#6b0f0f] px-3.5 text-xs font-medium text-white shadow-xs transition hover:bg-[#520b0b]"
+          >
+            <Send className="size-3.5" aria-hidden="true" />
+            <span>Send Renewal</span>
+          </Link>
+        </div>
+      )}
+
       <div className="grid gap-5 lg:grid-cols-[440px_minmax(0,1fr)] xl:grid-cols-[460px_minmax(0,1fr)] print:mt-0 print:block">
         {/* Left card: inputs (not printed) */}
         <div className="no-print border-border-soft bg-surface-white flex flex-col self-start overflow-hidden rounded-lg border">
@@ -599,13 +661,7 @@ function RenewalBuilderForm({
             )}
             {savedRenewalId !== null && (
               <p role="status" className="text-[13px] font-medium">
-                Renewal saved (no. {savedRenewalId}).{" "}
-                <Link
-                  href={`/donor-retn/renewals/send-renewal?renewalId=${savedRenewalId}`}
-                  className="text-brand-primary cursor-pointer underline"
-                >
-                  Send renewal
-                </Link>
+                Renewal saved (no. {savedRenewalId}).
               </p>
             )}
             <div className="flex justify-end gap-2">
