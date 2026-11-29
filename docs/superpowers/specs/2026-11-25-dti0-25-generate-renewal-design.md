@@ -55,8 +55,9 @@ downloads the PDF, and presses Generate. Generating saves the letter and moves t
 
 ## Details added after checking the spec against the code and live data (2026-11-25)
 
-- **Officer details.** `donor_profiles.assigned_officer` is free text. Live check: all 337 donors have one of
-  3 names and every name equals an `officer_profiles.full_name`. The builder loads `officer_profiles`
+- **Officer details.** `donor_profiles.assigned_officer` is free text. Live check (re-run 2026-11-29 after merging
+  the real-staff-accounts changes): all 337 donors have the same officer, Clarisse Cariaga, and that name equals an
+  `officer_profiles.full_name` (7 profiles, 2 signatories: Fr. Anton C.T. Pascual and Rye Zotomayor). The builder loads `officer_profiles`
   (with the linked `user_accounts` email and role, the same select the proposal builder uses) and matches by
   name to fill "prepared by", `{officer_title}` and `{officer_email}`. No match falls back to the bold
   `[officer title]` / `[officer email]` prompts. If two profiles share a name the first one is used.
