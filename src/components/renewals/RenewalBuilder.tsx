@@ -561,6 +561,7 @@ function RenewalBuilderForm({ donors, signatories, initialDonorId }: RenewalBuil
                 </>
               }
               text={letterText}
+              emptyMessage="Select a donor on the left to preview their renewal letter."
               selectText={promptToSelect}
               onTextSelected={() => setPromptToSelect(null)}
               onOverflowChange={setRunsPastOnePage}
