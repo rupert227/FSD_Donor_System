@@ -1,8 +1,16 @@
 "use client";
 
-import { type ReactNode, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { Check, ChevronDown, FileText, Minus, TriangleAlert } from "lucide-react";
+import {
+  Check,
+  ChevronDown,
+  Download,
+  FileText,
+  Minus,
+  RotateCcw,
+  TriangleAlert,
+} from "lucide-react";
 import { cn } from "cn";
 import { findLeftoverPrompts, formatLetterDate, todayIso } from "@/lib/letter";
 import {
@@ -67,6 +75,9 @@ function ReadOnlyField({ label, value }: { label: string; value: string }) {
   );
 }
 
+const toggleClass =
+  "border-border-strong hover:bg-surface-soft-hover inline-flex h-8 cursor-pointer items-center rounded-[6px] border px-3 text-[13px] font-medium";
+
 type RenewalBuilderProps = {
   donors: BuilderDonor[];
   // Profiles marked is_signatory.
@@ -110,9 +121,17 @@ function RenewalBuilderForm({ donors, signatories, initialDonorId }: RenewalBuil
   const today = useSyncExternalStore(subscribeToNothing, todayIso, () => "");
   const date = pickedDate ?? today;
 
-  // Reported by LetterPreview: does the letter run past one page?
+  // "preview" shows the letter; "edit" shows a text box to change its wording.
+  const [mode, setMode] = useState<"preview" | "edit">("preview");
+  // What the officer typed. null means "no edits, use the generated text".
+  const [editedText, setEditedText] = useState<string | null>(null);
+  // Reported by LetterPreview; only known while the preview is on screen.
   const [runsPastOnePage, setRunsPastOnePage] = useState(false);
+  // An in-page question shown instead of the browser's confirm dialog.
+  const [confirmAsk, setConfirmAsk] = useState<{ apply: () => void } | null>(null);
   const [showAllRecord, setShowAllRecord] = useState(false);
+  // A prompt the officer clicked in the checklist; the text box selects it.
+  const [promptToSelect, setPromptToSelect] = useState<string | null>(null);
 
   const donor = donorId ? donors.find((d) => d.id === donorId) : undefined;
   const template = renewalTemplates.find((t) => t.id === templateId) ?? renewalTemplates[0];
@@ -136,7 +155,7 @@ function RenewalBuilderForm({ donors, signatories, initialDonorId }: RenewalBuil
   const amountShown = amountDraft ?? committedAmount;
 
   // Derived on every render (not stored in state).
-  const letterText = donor
+  const generatedText = donor
     ? buildRenewalText(
         donor,
         template,
@@ -147,9 +166,34 @@ function RenewalBuilderForm({ donors, signatories, initialDonorId }: RenewalBuil
     : "";
   const fileName = donor ? renewalFileName(donor.donor_name, date) : "Renewal.pdf";
 
+  // The browser suggests the page title as the name when saving a PDF, so use the file
+  // name while printing (also for Ctrl+P), then put the original title back.
+  useEffect(() => {
+    let originalTitle = document.title;
+    const useFileName = () => {
+      originalTitle = document.title;
+      document.title = fileName.replace(/\.pdf$/, "");
+    };
+    const restoreTitle = () => {
+      document.title = originalTitle;
+    };
+    window.addEventListener("beforeprint", useFileName);
+    window.addEventListener("afterprint", restoreTitle);
+    return () => {
+      window.removeEventListener("beforeprint", useFileName);
+      window.removeEventListener("afterprint", restoreTitle);
+    };
+  }, [fileName]);
+
+  // The officer's edits win; otherwise show the generated text.
+  const letterText = editedText ?? generatedText;
+  const hasEdits = editedText !== null && editedText !== generatedText;
+
   const leftoverPrompts = findLeftoverPrompts(letterText);
-  const lengthStatus: ChecklistStatus = runsPastOnePage ? "warn" : "ok";
-  const lengthValue = runsPastOnePage ? "Over 1 page" : "1 page";
+  const tooLong = mode === "preview" && runsPastOnePage;
+
+  const lengthStatus: ChecklistStatus = mode === "edit" ? "unknown" : tooLong ? "warn" : "ok";
+  const lengthValue = mode === "edit" ? "Checked in Preview" : tooLong ? "Over 1 page" : "1 page";
   const promptStatus: ChecklistStatus = leftoverPrompts.length === 0 ? "ok" : "warn";
   const promptValue =
     leftoverPrompts.length === 0 ? "None left" : `${leftoverPrompts.length} left to fill`;
@@ -157,12 +201,27 @@ function RenewalBuilderForm({ donors, signatories, initialDonorId }: RenewalBuil
   // A donor without a usable email cannot receive the PDF by email (used by Send Renewal).
   const hasEmail = donor ? isValidEmail(donor.email_address) : false;
 
+  // Applies a change that rebuilds the letter, and drops the officer's edits with it.
+  function applyChoice(apply: () => void) {
+    apply();
+    setEditedText(null);
+    setConfirmAsk(null);
+  }
+  // If the officer edited the letter, ask before replacing the edits; otherwise just apply.
+  function changeChoice(apply: () => void) {
+    if (hasEdits) {
+      setConfirmAsk({ apply });
+      return;
+    }
+    applyChoice(apply);
+  }
+
   // Commits the typed amount (on blur or Enter).
   function commitAmount() {
     if (amountDraft === null) return;
     const typed = amountDraft;
     setAmountDraft(null);
-    if (typed !== committedAmount) setAmountText(typed);
+    if (typed !== committedAmount) changeChoice(() => setAmountText(typed));
   }
 
   return (
@@ -181,14 +240,18 @@ function RenewalBuilderForm({ donors, signatories, initialDonorId }: RenewalBuil
               <DonorSearchBar
                 donors={donors}
                 selectedDonorId={donorId}
-                onSelect={(id) => {
-                  setDonorId(id);
-                  setAmountText(null);
-                }}
-                onClear={() => {
-                  setDonorId(null);
-                  setAmountText(null);
-                }}
+                onSelect={(id) =>
+                  changeChoice(() => {
+                    setDonorId(id);
+                    setAmountText(null);
+                  })
+                }
+                onClear={() =>
+                  changeChoice(() => {
+                    setDonorId(null);
+                    setAmountText(null);
+                  })
+                }
                 inputClassName="h-9"
               />
               <p className="text-text-secondary text-xs">
@@ -207,7 +270,7 @@ function RenewalBuilderForm({ donors, signatories, initialDonorId }: RenewalBuil
                 </label>
                 <ProspectSelectMenu
                   value={templateId}
-                  onChange={(val) => setTemplateId(val)}
+                  onChange={(val) => changeChoice(() => setTemplateId(val))}
                   options={renewalTemplates.map((t) => ({ label: t.name, value: t.id }))}
                   direction="down"
                   triggerClassName="h-9 text-[13px]"
@@ -219,7 +282,7 @@ function RenewalBuilderForm({ donors, signatories, initialDonorId }: RenewalBuil
                 </label>
                 <ProspectDatePicker
                   value={date}
-                  onChange={(val) => setPickedDate(val || null)}
+                  onChange={(val) => changeChoice(() => setPickedDate(val || null))}
                   placeholder="Select date"
                   direction="down"
                   align="right"
@@ -339,11 +402,18 @@ function RenewalBuilderForm({ donors, signatories, initialDonorId }: RenewalBuil
                   {leftoverPrompts.length > 0 && (
                     <ul className="mt-2 space-y-2">
                       {leftoverPrompts.map((prompt) => (
-                        <li
-                          key={prompt}
-                          className="border-border-warning bg-surface-amber rounded-[4px] border px-2.5 py-1.5 text-xs leading-relaxed break-words"
-                        >
-                          {prompt}
+                        <li key={prompt}>
+                          <button
+                            type="button"
+                            title="Fill this in the letter"
+                            onClick={() => {
+                              setMode("edit");
+                              setPromptToSelect(prompt);
+                            }}
+                            className="border-border-warning bg-surface-amber hover:bg-surface-warning-strong block w-full cursor-pointer rounded-[4px] border px-2.5 py-1.5 text-left text-xs leading-relaxed break-words"
+                          >
+                            {prompt}
+                          </button>
                         </li>
                       ))}
                     </ul>
@@ -351,6 +421,40 @@ function RenewalBuilderForm({ donors, signatories, initialDonorId }: RenewalBuil
                 </ChecklistRow>
               </ul>
             </div>
+
+            {confirmAsk && (
+              <div
+                role="alertdialog"
+                aria-label="Confirm"
+                aria-describedby="confirm-message"
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") setConfirmAsk(null);
+                }}
+                className="animate-in fade-in-0 slide-in-from-top-1 border-border-warning bg-surface-amber text-text-warning rounded-[6px] border p-3 text-sm break-words duration-200"
+              >
+                <p id="confirm-message" className="font-medium">
+                  Changing this will replace your edits to the letter.
+                </p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {/* The safe choice gets focus first, so Enter never discards work. */}
+                  <button
+                    type="button"
+                    autoFocus
+                    onClick={() => setConfirmAsk(null)}
+                    className={toggleClass}
+                  >
+                    Keep my edits
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => applyChoice(confirmAsk.apply)}
+                    className={toggleClass}
+                  >
+                    Replace my edits
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Card footer */}
@@ -366,23 +470,108 @@ function RenewalBuilderForm({ donors, signatories, initialDonorId }: RenewalBuil
           </div>
         </div>
 
-        {/* Right card: the live preview (read-only for now) */}
+        {/* Right card: preview or edit */}
         <div className="border-border-soft bg-surface-white min-w-0 self-start overflow-hidden rounded-lg border print:overflow-visible print:rounded-none print:border-0 print:bg-transparent">
-          <LetterPreview
-            toolbarLeading={
-              <>
-                <FileText className="text-text-secondary size-4 shrink-0" aria-hidden="true" />
-                <span
-                  className="max-w-[16rem] min-w-0 truncate text-[13px] font-medium"
-                  title={fileName}
-                >
-                  {fileName}
-                </span>
-              </>
-            }
-            text={letterText}
-            onOverflowChange={setRunsPastOnePage}
-          />
+          <div
+            role="tablist"
+            aria-label="Letter view"
+            onKeyDown={(e) => {
+              if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+              const next = mode === "preview" ? "edit" : "preview";
+              setMode(next);
+              document.getElementById(`letter-tab-${next}`)?.focus();
+            }}
+            className="no-print border-border-soft flex gap-1 border-b px-4"
+          >
+            {(
+              [
+                ["preview", "Preview"],
+                ["edit", "Edit letter"],
+              ] as const
+            ).map(([value, label]) => (
+              <button
+                key={value}
+                id={`letter-tab-${value}`}
+                type="button"
+                role="tab"
+                aria-selected={mode === value}
+                aria-controls="letter-panel"
+                tabIndex={mode === value ? 0 : -1}
+                onClick={() => setMode(value)}
+                className={cn(
+                  "-mb-px h-10 cursor-pointer border-b-2 px-3 text-[13px] font-medium",
+                  mode === value
+                    ? "border-brand-primary text-brand-primary"
+                    : "text-text-secondary hover:text-text-primary border-transparent",
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          <div id="letter-panel" role="tabpanel" aria-labelledby={`letter-tab-${mode}`}>
+            <LetterPreview
+              toolbarLeading={
+                <>
+                  <FileText className="text-text-secondary size-4 shrink-0" aria-hidden="true" />
+                  <span
+                    className="max-w-[16rem] min-w-0 truncate text-[13px] font-medium"
+                    title={fileName}
+                  >
+                    {fileName}
+                  </span>
+                  <span className="border-border-soft bg-surface-soft text-text-secondary hidden h-[22px] shrink-0 items-center gap-1.5 rounded-[4px] border px-2 text-xs font-medium xl:inline-flex">
+                    <span aria-hidden="true" className="bg-text-secondary size-1.5 rounded-full" />
+                    {mode === "edit" ? "Editing draft" : "Draft preview"}
+                  </span>
+                </>
+              }
+              toolbarTrailing={
+                <>
+                  {mode === "preview" && (
+                    // The browser's print dialog has a "Save as PDF" destination.
+                    <button
+                      type="button"
+                      onClick={() => window.print()}
+                      disabled={!donor}
+                      className={cn(
+                        toggleClass,
+                        "shrink-0 gap-2 bg-white disabled:cursor-not-allowed disabled:opacity-50",
+                      )}
+                    >
+                      <Download className="size-4" aria-hidden="true" />
+                      Download PDF
+                    </button>
+                  )}
+                  {mode === "edit" && (
+                    <button
+                      type="button"
+                      onClick={() => setEditedText(null)}
+                      disabled={!hasEdits}
+                      className={cn(
+                        toggleClass,
+                        "shrink-0 gap-2 bg-white whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-white",
+                      )}
+                    >
+                      <RotateCcw className="size-4" aria-hidden="true" />
+                      Reset to template
+                    </button>
+                  )}
+                </>
+              }
+              text={letterText}
+              selectText={promptToSelect}
+              onTextSelected={() => setPromptToSelect(null)}
+              onOverflowChange={setRunsPastOnePage}
+              onTextChange={mode === "edit" ? (text) => setEditedText(text) : undefined}
+            />
+          </div>
+          {mode === "edit" && (
+            <p className="no-print text-text-secondary border-border-soft border-t px-4 py-2 text-xs">
+              A blank line starts a new paragraph. Text between ** ** prints bold.
+            </p>
+          )}
         </div>
       </div>
     </div>
