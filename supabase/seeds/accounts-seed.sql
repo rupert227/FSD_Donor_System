@@ -1,17 +1,20 @@
--- DTI0-4 test accounts. Emails and roles only, never passwords.
+-- Staff accounts: the Caritas Manila staff interviewed for the project, in their
+-- real positions, plus the shared student admin. Emails and roles only, never passwords.
+-- @caritas.mnl is not a real domain, so no mail can reach anyone.
 -- Before running: create each user in the Supabase dashboard
 -- (Authentication > Users > Add user > Create new user, tick "Auto Confirm User").
--- Safe to run again. Run it again after changing a role.
+-- Then run this, and supabase/changes/2026-11-29-real-staff-accounts.sql for the
+-- officer profiles (names and job titles). Safe to run again.
 
 INSERT INTO user_accounts (email_address, user_role, account_status, auth_user_id)
 SELECT v.email, v.role::user_role_enum, v.status::account_status_enum, u.id
 FROM (VALUES
-  ('conversion.officer@example.test', 'Conversion Officer',  'Active'),
-  ('retention.officer@example.test',  'Retention Officer',   'Active'),
-  ('donorcare.officer@example.test',  'Donor Care Officer',  'Active'),
-  ('division.head@example.test',      'Division Head',       'Active'),
-  ('sys.admin@example.test',          'System Administrator','Active'),
-  ('suspended.officer@example.test',  'Conversion Officer',  'Suspended')
+  ('rye.zotomayor@caritas.mnl',      'Division Head',        'Active'),
+  ('vanessa.canale@caritas.mnl',     'Conversion Officer',   'Active'),
+  ('clarisse.cariaga@caritas.mnl',   'Retention Officer',    'Active'),
+  ('haychel.tordecilla@caritas.mnl', 'Donor Care Officer',   'Active'),
+  ('micah.paro@caritas.mnl',         'Donor Care Officer',   'Active'),
+  ('fsd.admin@caritas.mnl',          'System Administrator', 'Active')
 ) AS v(email, role, status)
 JOIN auth.users u ON u.email = v.email
 ON CONFLICT (email_address) DO UPDATE
