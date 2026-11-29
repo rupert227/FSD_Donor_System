@@ -4,7 +4,6 @@ import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { PENDING_RECEIPT_PREFIX } from "./constants";
 import { createClient as createServerSupabase } from "@/lib/supabase/server";
-import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import type {
   PaymentMethodEnum,
   SourceOfFundsEnum,
@@ -41,6 +40,7 @@ export interface TransactionDetail {
   treasury_clearance_status: TreasuryClearanceStatusEnum;
   deposit_clearance_date: string | null;
   fulfillment_date: string | null;
+  notes: string;
 }
 
 export interface TransactionInput {
@@ -63,28 +63,40 @@ export interface TransactionInput {
   treasuryClearanceStatus?: TreasuryClearanceStatusEnum;
   depositClearanceDate?: string | null;
   fulfillmentDate?: string | null;
+  notes?: string;
 }
 
 type Result<T = undefined> = { success: boolean; data?: T; error?: string };
 
-function getAdminSupabase() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
-  const key =
-    process.env.SUPABASE_SERVICE_ROLE_KEY ||
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
-  return createSupabaseClient(url, key);
+/**
+ * The signed-in user's Supabase client. There is no admin fallback: without a
+ * session the database's access rules (RLS) apply and nothing is read or written.
+ */
+async function getSupabase() {
+  return createServerSupabase();
 }
 
-/** Authenticated server client first, admin client as the fallback. */
-async function getSupabase() {
+/**
+ * The source of funds to start a new transaction with: the one this donor's most
+ * recent gift came through, or null if they have none (staff then pick it).
+ */
+export async function getDonorLastSourceOfFunds(
+  donorId: number,
+): Promise<SourceOfFundsEnum | null> {
   try {
-    const client = await createServerSupabase();
-    const { data } = await client.auth.getSession();
-    if (data?.session) return client;
+    const supabase = await getSupabase();
+    const { data } = await supabase
+      .from("transactions")
+      .select("source_of_funds")
+      .eq("donor_id", donorId)
+      .order("transaction_date", { ascending: false })
+      .order("id", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    return (data?.source_of_funds as SourceOfFundsEnum | undefined) ?? null;
   } catch {
-    // Session unavailable or running in a cookie-less environment
+    return null;
   }
-  return getAdminSupabase();
 }
 
 const DONOR_JOIN =
@@ -120,6 +132,7 @@ interface DbRow {
   treasury_clearance_status: TreasuryClearanceStatusEnum;
   deposit_clearance_date: string | null;
   fulfillment_date: string | null;
+  notes: string | null;
 }
 
 function errorMessage(err: unknown, fallback: string): string {
@@ -157,6 +170,7 @@ function mapRow(row: DbRow): TransactionDetail {
     treasury_clearance_status: row.treasury_clearance_status,
     deposit_clearance_date: row.deposit_clearance_date ?? null,
     fulfillment_date: row.fulfillment_date ?? null,
+    notes: row.notes ?? "",
   };
 }
 
@@ -167,8 +181,11 @@ function validate(input: TransactionInput): string | null {
   if (!input.transactionDate) return "Date is required";
   if (!input.paymentMethod) return "Payment method is required";
   if (!(input.amountCollected >= 0)) return "Amount collected must be 0 or more";
-  if (input.amountPledge !== undefined && !(input.amountPledge >= 0)) {
-    return "Amount pledged must be 0 or more";
+  if (input.amountPledge !== undefined && !(input.amountPledge > 0)) {
+    return "Amount must be more than 0";
+  }
+  if (input.amountPledge !== undefined && input.amountCollected > input.amountPledge) {
+    return "Amount collected can't be more than the amount";
   }
   // A requested certificate without a COD no. yet is fine: the transaction
   // simply stays at the Certificate Creation stage until one is entered.
@@ -186,6 +203,14 @@ function validate(input: TransactionInput): string | null {
     !input.officialReceiptNo.startsWith(PENDING_RECEIPT_PREFIX);
   if (input.fulfillmentDate && !receiptIssued) {
     return "Enter the DR / OR no. before the fulfillment date";
+  }
+  // Treasury issues the DR / OR only after it has verified the money: cash is in
+  // hand, while a bank transfer or check needs its collected amount and cleared deposit.
+  if (receiptIssued && !(input.amountCollected > 0)) {
+    return "Enter the amount collected before the DR / OR no.";
+  }
+  if (receiptIssued && !cash && !input.depositClearanceDate) {
+    return "Enter the deposit clearance date before the DR / OR no.";
   }
   return null;
 }
@@ -206,6 +231,9 @@ function toPayload(input: TransactionInput): Record<string, unknown> {
       `${PENDING_RECEIPT_PREFIX}${randomUUID().slice(0, 8).toUpperCase()}`,
     cod_requested: input.codRequested,
   };
+  if (input.notes !== undefined) {
+    payload.notes = input.notes.trim() || null;
+  }
   if (input.amountPledge !== undefined) {
     payload.amount_pledge = input.amountPledge;
   }

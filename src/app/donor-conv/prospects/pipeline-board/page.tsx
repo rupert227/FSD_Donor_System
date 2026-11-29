@@ -39,7 +39,6 @@ import type { PipelineStatusEnum } from "@/types";
 import {
   getProspects,
   updateProspectStage,
-  notifyDonorCareSecured,
   getBuiltProposalProspectIds,
 } from "@/lib/prospects/actions";
 import { showToast } from "@/lib/toast";
@@ -63,12 +62,6 @@ const STAGES: PipelineStatusEnum[] = [
   "Outreach Started",
   "Proposal Sent",
   "Secured Donor",
-];
-
-const DEFAULT_OWNERS = [
-  "Officer A. Tan",
-  "Officer J. Reyes",
-  "Officer M. Cruz",
 ];
 
 const CAMPAIGN_OPTIONS = [
@@ -247,8 +240,6 @@ interface ToastNotification {
   };
 }
 
-const CURRENT_OFFICER = "Officer J. Reyes";
-
 export default function PipelineBoardPage() {
   useDocumentTitle(`${moduleName} - ${pageName}`);
   navbarPreset.selectedTabIndex = 0;
@@ -256,7 +247,7 @@ export default function PipelineBoardPage() {
   const { role, officerName, canWriteModule } = useUserRole();
   const canWrite = canWriteModule("donor-conv");
   const isConversionOfficer = role === "Conversion Officer";
-  const myOfficerFilterName = officerName || CURRENT_OFFICER;
+  const myOfficerFilterName = officerName ?? "";
 
   const today = useToday();
 
@@ -587,7 +578,7 @@ export default function PipelineBoardPage() {
     const fromLeads = Array.from(
       new Set(leads.map((l) => l.assigned_officer).filter(Boolean)),
     ).sort();
-    return fromLeads.length > 0 ? fromLeads : DEFAULT_OWNERS;
+    return fromLeads;
   }, [leads]);
 
   async function handleRefresh() {
@@ -621,6 +612,7 @@ export default function PipelineBoardPage() {
   }
 
   function handleStageUpdate(leadId: number, nextStage: PipelineStatusEnum) {
+    const before = leads.find((l) => l.id === leadId);
     setLeads((prev) =>
       prev.map((l) => {
         if (l.id !== leadId) return l;
@@ -645,15 +637,35 @@ export default function PipelineBoardPage() {
       }),
     );
 
-    // Persist to Supabase
-    updateProspectStage(leadId, nextStage).catch((err) => {
-      console.error("Failed to update prospect stage in DB:", err);
-    });
+    // Persist to Supabase. If it doesn't save, the card goes back and staff are told.
+    const undo = (message: string) => {
+      if (before) setLeads((prev) => prev.map((l) => (l.id === leadId ? before : l)));
+      showToast({ title: "Could not save", message, type: "error" });
+    };
+    updateProspectStage(leadId, nextStage)
+      .then((res) => {
+        if (!res.success) undo(res.error || "The stage was not updated.");
+      })
+      .catch((err) => {
+        console.error("Failed to update prospect stage in DB:", err);
+        undo("Something went wrong while moving the prospect.");
+      });
   }
 
   // STRICT GATING TRANSITION LOGIC
   const executeDrop = useCallback((lead: LeadDetail, targetStage: PipelineStatusEnum) => {
     if (lead.pipeline_status === targetStage) return;
+
+    // A secured prospect already has a donor account in Donor Retention
+    if (lead.pipeline_status === "Secured Donor") {
+      triggerToast({
+        id: String(Date.now()),
+        type: "error",
+        title: "Already Secured",
+        message: `${lead.prospect_name} is already a secured donor, so its stage can't be changed.`,
+      });
+      return;
+    }
 
     // RULE 1: STRICT GATING ON PROPOSAL SENT
     // If no proposal has been built for this prospect in the system, block drop and fire bottom-right alert
@@ -1646,13 +1658,7 @@ export default function PipelineBoardPage() {
                   type="button"
                   onClick={() => {
                     handleStageUpdate(securingLead.id, "Secured Donor");
-                    notifyDonorCareSecured(
-                      securingLead.id,
-                      securingLead.prospect_name,
-                      securingLead.target_amount
-                    ).catch((err) => {
-                      console.error("Failed to dispatch secured notice:", err);
-                    });
+                    // Saving the stage notifies Donor Care (database trigger).
                     triggerToast({
                       id: String(Date.now()),
                       type: "success",

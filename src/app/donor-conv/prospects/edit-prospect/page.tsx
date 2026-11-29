@@ -9,6 +9,7 @@ import { cn } from "cn";
 import { getNavbarPreset, moduleName } from "@/app/donor-conv/struct";
 import { useDocumentTitle } from "@/components/Navbar";
 import { useUserRole } from "@/lib/use-user-role";
+import { useOfficerNames } from "@/lib/use-officer-names";
 import type { LeadDetail } from "@supabase/seeds/prospects-seed";
 import type { PipelineStatusEnum } from "@/types";
 import {
@@ -23,7 +24,6 @@ import {
   updateProspect,
   recordOutreachActivity,
   getOutreachActivities,
-  notifyDonorCareSecured,
   getProposalForProspect,
   type ProposalRecord,
 } from "@/lib/prospects/actions";
@@ -75,11 +75,6 @@ const TARGET_CAMPAIGN_OPTIONS = [
   "In-Kind Social Enterprise",
   "At-Risk Restorative Justice",
   "Institute for Stewardship",
-];
-const ASSIGNED_OFFICER_OPTIONS = [
-  "Officer J. Reyes",
-  "Officer A. Tan",
-  "Officer M. Cruz",
 ];
 
 interface OutreachEntry {
@@ -133,6 +128,7 @@ function formatFollowupDisplay(val?: string) {
 function EditProspectForm() {
   const router = useRouter();
   const { role, officerName, canWriteModule } = useUserRole();
+  const officerOptions = useOfficerNames("Conversion Officer");
   const canWrite = canWriteModule("donor-conv");
   const searchParams = useSearchParams();
   const idParam = searchParams.get("id");
@@ -207,27 +203,17 @@ function EditProspectForm() {
     actionPlan: "",
   });
 
-  const isAssignedOwner = Boolean(
-    officerName &&
-      formData.assignedOfficer &&
-      (officerName.toLowerCase().includes(formData.assignedOfficer.toLowerCase()) ||
-        formData.assignedOfficer.toLowerCase().includes(officerName.toLowerCase()) ||
-        (officerName.toLowerCase().includes("reyes") && formData.assignedOfficer.includes("Reyes")) ||
-        (officerName.toLowerCase().includes("tan") && formData.assignedOfficer.includes("Tan")) ||
-        (officerName.toLowerCase().includes("cruz") && formData.assignedOfficer.includes("Cruz")))
-  );
+  // The owner is the officer the prospect is assigned to: the signed-in officer's
+  // full name must match it exactly (names come from officer_profiles).
+  const sameName = (a?: string | null, b?: string | null) =>
+    Boolean(a && b && a.trim().toLowerCase() === b.trim().toLowerCase());
+  const isAssignedOwner = sameName(officerName, formData.assignedOfficer);
 
-  const isPeerCollaborator =
-    canWrite &&
-    role === "Conversion Officer" &&
-    !isAssignedOwner &&
-    Boolean(formData.assignedOfficer);
-
+  // Any officer of the Conversion unit can hand a prospect to another officer of
+  // the unit (the list only offers Conversion Officers), as can the administrator.
   const canReassignOwner =
     canWrite &&
-    (role === "System Administrator" ||
-      role === "Donor Care Officer" ||
-      isAssignedOwner);
+    (role === "System Administrator" || role === "Conversion Officer" || isAssignedOwner);
 
   const [activeTab, setActiveTab] = useState<"details" | "proposals" | "history">("details");
   const [isTrackCallOpen, setIsTrackCallOpen] = useState(false);
@@ -354,141 +340,21 @@ function EditProspectForm() {
           );
         }
 
-        const activitiesList: OutreachEntry[] = [];
-
-        if (dbActivities && dbActivities.length > 0) {
-          activitiesList.push(
-            ...dbActivities.map((a) => ({
-              id: String(a.id),
-              dateTime: a.dateTime,
-              status: a.status,
-              followupDate: a.followupDate,
-              notes:
-                a.notes &&
-                !a.notes.startsWith("Stage transitioned") &&
-                !a.notes.startsWith("Pipeline stage transitioned")
-                  ? a.notes
-                  : "",
-              authorOfficer: dbLead?.assigned_officer || undefined,
-            }))
-          );
-        } else if (dbLead) {
-          // If no explicit outreach activity logs exist yet in lead_outreach_activities,
-          // build the natural milestone history leading up to the prospect's current stage.
-          const createdAtDate = dbLead.created_at ? new Date(dbLead.created_at) : new Date("2026-10-15T09:00:00Z");
-
-          const stageOrder: PipelineStatusEnum[] = [
-            "New Lead",
-            "Under Research",
-            "Outreach Started",
-            "Proposal Sent",
-            "Secured Donor",
-          ];
-          const currentStageIndex = stageOrder.indexOf(dbLead.pipeline_status as PipelineStatusEnum);
-
-          const intakeDateStr =
-            createdAtDate.toLocaleDateString("en-US", {
-              month: "short",
-              day: "numeric",
-              year: "numeric",
-            }) +
-            ", " +
-            createdAtDate.toLocaleTimeString("en-US", {
-              hour: "numeric",
-              minute: "2-digit",
-              hour12: true,
-            });
-
-          const milestones: OutreachEntry[] = [
-            {
-              id: `intake-${dbLead.id}`,
-              dateTime: intakeDateStr,
-              status: "New Lead",
-              followupDate: currentStageIndex === 0 ? dbLead.target_followup_date || undefined : undefined,
-              notes: "",
-              authorOfficer: dbLead.assigned_officer || "Intake Officer",
-            },
-          ];
-
-          // Under Research
-          if (currentStageIndex >= 1) {
-            const researchDate = new Date(createdAtDate.getTime() + 2 * 86400000);
-            researchDate.setHours(11, 15, 0, 0);
-            milestones.push({
-              id: `research-${dbLead.id}`,
-              dateTime:
-                researchDate.toLocaleDateString("en-US", {
-                  month: "short",
-                  day: "numeric",
-                  year: "numeric",
-                }) + ", 11:15 AM",
-              status: "Under Research",
-              followupDate: currentStageIndex === 1 ? dbLead.target_followup_date || undefined : undefined,
-              notes: "",
-              authorOfficer: dbLead.assigned_officer || "Officer J. Reyes",
-            });
-          }
-
-          // Outreach Started
-          if (currentStageIndex >= 2) {
-            const outreachDate = new Date(createdAtDate.getTime() + 5 * 86400000);
-            outreachDate.setHours(14, 30, 0, 0);
-            milestones.push({
-              id: `outreach-${dbLead.id}`,
-              dateTime:
-                outreachDate.toLocaleDateString("en-US", {
-                  month: "short",
-                  day: "numeric",
-                  year: "numeric",
-                }) + ", 02:30 PM",
-              status: "Outreach Started",
-              followupDate: currentStageIndex === 2 ? dbLead.target_followup_date || undefined : undefined,
-              notes: "",
-              authorOfficer: dbLead.assigned_officer || "Officer J. Reyes",
-            });
-          }
-
-          // Proposal Sent
-          if (currentStageIndex >= 3) {
-            const proposalDate = new Date(createdAtDate.getTime() + 12 * 86400000);
-            proposalDate.setHours(10, 0, 0, 0);
-            milestones.push({
-              id: `proposal-${dbLead.id}`,
-              dateTime:
-                proposalDate.toLocaleDateString("en-US", {
-                  month: "short",
-                  day: "numeric",
-                  year: "numeric",
-                }) + ", 10:00 AM",
-              status: "Proposal Sent",
-              followupDate: currentStageIndex === 3 ? dbLead.target_followup_date || undefined : undefined,
-              notes: "",
-              authorOfficer: dbLead.assigned_officer || "Officer J. Reyes",
-            });
-          }
-
-          // Secured Donor
-          if (currentStageIndex >= 4) {
-            const securedDate = new Date(createdAtDate.getTime() + 18 * 86400000);
-            securedDate.setHours(16, 20, 0, 0);
-            milestones.push({
-              id: `secured-${dbLead.id}`,
-              dateTime:
-                securedDate.toLocaleDateString("en-US", {
-                  month: "short",
-                  day: "numeric",
-                  year: "numeric",
-                }) + ", 04:20 PM",
-              status: "Secured Donor",
-              followupDate: undefined,
-              notes: "",
-              authorOfficer: dbLead.assigned_officer || "Officer J. Reyes",
-            });
-          }
-
-          // Reverse order so newest is at the top
-          activitiesList.push(...milestones.reverse());
-        }
+        // Every entry comes from lead_outreach_activities in Supabase: one per stage
+        // the prospect reached, plus each recorded outreach.
+        const activitiesList: OutreachEntry[] = dbActivities.map((a) => ({
+          id: String(a.id),
+          dateTime: a.dateTime,
+          status: a.status,
+          followupDate: a.followupDate,
+          notes:
+            a.notes &&
+            !a.notes.startsWith("Stage transitioned") &&
+            !a.notes.startsWith("Pipeline stage transitioned")
+              ? a.notes
+              : "",
+          authorOfficer: dbLead?.assigned_officer || undefined,
+        }));
 
         setHistoryRecords(activitiesList);
       } catch (err) {
@@ -516,21 +382,39 @@ function EditProspectForm() {
     setFormData((prev) => ({ ...prev, [name]: value }));
   };
 
+  // Required fields on this form. Their asterisk only shows once a field is
+  // emptied, and Save stops with a message below the form while any is empty.
+  const isBlank = (value: string | null | undefined) => !String(value ?? "").trim();
+  const requiredMissing = () =>
+    [
+      formData.prospectName,
+      formData.donorType,
+      formData.leadSource,
+      formData.contactPerson,
+      formData.phone,
+      formData.targetCampaign,
+      formData.targetAmount,
+      formData.pipelineStatus,
+      formData.assignedOfficer,
+    ].some(isBlank);
+  const [formError, setFormError] = useState<string | null>(null);
+  const requiredMark = (value: string | null | undefined) =>
+    isBlank(value) ? <span className="text-[#b42318]"> *</span> : null;
+
   const handleMarkAsSecured = () => {
+    if (requiredMissing()) {
+      setActiveTab("details");
+      setFormError("Fill in all fields marked with * before marking this prospect as secured.");
+      return;
+    }
     setIsSecuredNoticeModalOpen(true);
   };
 
   const handleConfirmSecuredNotice = async () => {
     closeSecuredNoticeModal();
 
-    setFormData((prev) => ({
-      ...prev,
-      pipelineStatus: "Secured Donor",
-      probability: "100",
-    }));
-
     // updateProspect() returns { success, error } instead of throwing, so check it:
-    // on failure, stay on this page and say so (and do not notify Donor Care).
+    // on failure, stay on this page and say so (Donor Care is only notified once it saves).
     try {
       const result = await updateProspect(prospectId, {
         ...formData,
@@ -545,11 +429,8 @@ function EditProspectForm() {
         });
         return;
       }
-      await notifyDonorCareSecured(
-        prospectId,
-        formData.prospectName,
-        formData.targetAmount
-      );
+      // Saving Secured Donor creates the donor account in Donor Retention and
+      // notifies Donor Care (database triggers).
     } catch (err) {
       console.error("Error securing donor in DB:", err);
       showToast({
@@ -560,12 +441,11 @@ function EditProspectForm() {
       return;
     }
 
-    const noticeToast = {
+    setPendingToast({
       title: "Notice Sent",
-      message: `Notice sent to Donor Care to process transaction for "${formData.prospectName || "this prospect"}" for ₱${Number(formData.targetAmount || 0).toLocaleString()}.`,
-      type: "success" as const,
-    };
-    setPendingToast(noticeToast);
+      message: `"${formData.prospectName || "This prospect"}" now has a donor account in Donor Retention, and Donor Care was notified to process the ₱${Number(formData.targetAmount || 0).toLocaleString()} transaction.`,
+      type: "success",
+    });
     router.push(returnUrl);
   };
 
@@ -575,6 +455,11 @@ function EditProspectForm() {
   const handleSaveForm = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isSaving) return;
+    if (requiredMissing()) {
+      setFormError("Fill in all fields marked with *.");
+      return;
+    }
+    setFormError(null);
     setIsSaving(true);
 
     try {
@@ -583,21 +468,13 @@ function EditProspectForm() {
         probability: prospectScore.tier,
       });
       if (!result.success) {
-        showToast({
-          title: "Could not save",
-          message: result.error || "The prospect was not updated.",
-          type: "error",
-        });
+        setFormError(result.error || "The prospect was not updated.");
         setIsSaving(false);
         return;
       }
     } catch (err) {
       console.error("Error saving prospect in DB:", err);
-      showToast({
-        title: "Could not save",
-        message: "Something went wrong while saving.",
-        type: "error",
-      });
+      setFormError("Something went wrong while saving.");
       setIsSaving(false);
       return;
     }
@@ -611,64 +488,64 @@ function EditProspectForm() {
     router.push(returnUrl);
   };
 
+  // Record Outreach is saved first, and only shows in History once Supabase has it
+  const [isSavingOutreach, setIsSavingOutreach] = useState(false);
   const handleTrackCallSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!modalHeader.trim() || !modalCallNotes.trim()) return;
+    if (!modalHeader.trim() || !modalCallNotes.trim() || isSavingOutreach) return;
     const storedNotes = encodeOutreachNotes(modalHeader, modalCallNotes);
+    const probabilityTier = calculateProspectProbability({
+      ...formData,
+      pipelineStatus: modalStage,
+    }).tier;
 
-    const now = new Date();
-    const formattedDateTime = now.toLocaleDateString("en-US", {
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-      hour: "numeric",
-      minute: "2-digit",
-      hour12: true,
-    });
+    setIsSavingOutreach(true);
+    try {
+      const res = await recordOutreachActivity(prospectId, {
+        status: modalStage,
+        followupDate: modalFollowupDate || undefined,
+        notes: storedNotes,
+        probabilityTier,
+      });
+      if (!res.success) {
+        showToast({
+          title: "Could not save",
+          message: res.error || "The outreach was not recorded.",
+          type: "error",
+        });
+        return;
+      }
+    } catch (err) {
+      console.error("Error recording outreach in DB:", err);
+      showToast({
+        title: "Could not save",
+        message: "Something went wrong while recording the outreach.",
+        type: "error",
+      });
+      return;
+    } finally {
+      setIsSavingOutreach(false);
+    }
 
-    const currentAuthor =
-      (role === "System Administrator" ? "System Admin" : null) ||
-      officerName ||
-      (role === "Conversion Officer" ? "Officer J. Reyes" : "Officer");
-
-    const newEntry: OutreachEntry = {
-      id: `outreach-${Date.now()}`,
-      dateTime: formattedDateTime,
-      status: modalStage,
-      followupDate: modalFollowupDate || undefined,
-      notes: storedNotes,
-      authorOfficer: currentAuthor,
-    };
-
-    setHistoryRecords((prev) => [newEntry, ...prev]);
-
-    // Direct update to actual schema fields: next_step_action_plan, target_followup_date, pipeline_status
+    // Reload the saved rows, so History shows exactly what is in the database
+    const saved = await getOutreachActivities(prospectId);
+    setHistoryRecords(
+      saved.map((a) => ({
+        id: String(a.id),
+        dateTime: a.dateTime,
+        status: a.status,
+        followupDate: a.followupDate,
+        notes: a.notes,
+        authorOfficer: formData.assignedOfficer || undefined,
+      })),
+    );
     setFormData((prev) => ({
       ...prev,
       actionPlan: modalCallNotes.trim(),
       followupDate: modalFollowupDate,
       pipelineStatus: modalStage,
-      probability: String(
-        calculateProspectProbability({
-          ...prev,
-          pipelineStatus: modalStage,
-        }).tier
-      ),
+      probability: String(probabilityTier),
     }));
-
-    try {
-      await recordOutreachActivity(prospectId, {
-        status: modalStage,
-        followupDate: modalFollowupDate || undefined,
-        notes: storedNotes,
-        probabilityTier: calculateProspectProbability({
-          ...formData,
-          pipelineStatus: modalStage,
-        }).tier,
-      });
-    } catch (err) {
-      console.error("Error recording outreach in DB:", err);
-    }
 
     setModalHeader("");
     setModalCallNotes("");
@@ -681,6 +558,26 @@ function EditProspectForm() {
   };
 
   const currentStageIndex = PIPELINE_STAGES.indexOf(formData.pipelineStatus);
+  const isSecured = formData.pipelineStatus === "Secured Donor";
+
+  // A proposal exists once one is generated, or once the prospect has reached the
+  // Proposal Sent stage (the same rule the Proposals tab uses for its status).
+  const hasProposal =
+    proposalRecord !== null ||
+    formData.pipelineStatus === "Proposal Sent" ||
+    isSecured;
+  const proposalCount = hasProposal ? 1 : 0;
+
+  // Record Outreach only moves a prospect forward. Proposal Sent needs a proposal,
+  // and Secured Donor goes through "Mark as secured", which asks for confirmation.
+  const outreachStageOptions: PipelineStatusEnum[] = isSecured
+    ? ["Secured Donor"]
+    : PIPELINE_STAGES.filter(
+        (stage, idx) =>
+          idx >= currentStageIndex &&
+          stage !== "Secured Donor" &&
+          (stage !== "Proposal Sent" || hasProposal),
+      );
 
   if (isLoading) {
     return <ProspectUpdateSkeleton canWrite={canWrite} />;
@@ -801,7 +698,7 @@ function EditProspectForm() {
           <div>
             <div className="text-[0.625rem] font-medium text-[#5c5757]">Next follow-up</div>
             <div className="text-[0.6875rem] font-medium text-[#1c1a1a]">
-              {formData.followupDate || "—"}
+              {formatFollowupDisplay(formData.followupDate)}
             </div>
           </div>
         </div>
@@ -860,7 +757,7 @@ function EditProspectForm() {
             >
               <span>Proposals</span>
               <span className="rounded-full bg-[#f0eeee] px-1.5 py-0.2 text-[0.59375rem] font-medium text-[#5c5757]">
-                1
+                {proposalCount}
               </span>
             </button>
             <button
@@ -894,7 +791,7 @@ function EditProspectForm() {
             <div className="grid grid-cols-1 min-[1100px]:grid-cols-3 gap-x-4 gap-y-2.5">
               <div>
                 <label className="block text-[0.65625rem] font-medium text-[#5c5757] mb-0.5">
-                  Organization / Prospect Name
+                  Organization / Prospect Name{requiredMark(formData.prospectName)}
                 </label>
                 <input
                   type="text"
@@ -902,14 +799,13 @@ function EditProspectForm() {
                   value={formData.prospectName}
                   onChange={handleChange}
                   placeholder="Enter organization or prospect name"
-                  required
                   className="w-full h-[30px] px-2.5 text-[0.6875rem] font-medium rounded-md border border-[#e3dfdf] bg-white text-[#1c1a1a] placeholder:text-gray-400 focus:outline-none focus:ring-1 focus:ring-[#6b0f0f]/20 focus:border-[#6b0f0f] transition"
                 />
               </div>
 
               <div>
                 <label className="block text-[0.65625rem] font-medium text-[#5c5757] mb-0.5">
-                  Donor Type
+                  Donor Type{requiredMark(formData.donorType)}
                 </label>
                 <ProspectSelectMenu
                   value={formData.donorType}
@@ -923,7 +819,7 @@ function EditProspectForm() {
 
               <div>
                 <label className="block text-[0.65625rem] font-medium text-[#5c5757] mb-0.5">
-                  Lead Source Origin
+                  Lead Source Origin{requiredMark(formData.leadSource)}
                 </label>
                 <ProspectSelectMenu
                   value={formData.leadSource}
@@ -945,7 +841,7 @@ function EditProspectForm() {
             <div className="grid grid-cols-1 min-[1100px]:grid-cols-3 gap-x-4 gap-y-2.5">
               <div>
                 <label className="block text-[0.65625rem] font-medium text-[#5c5757] mb-0.5">
-                  Primary Contact Person
+                  Primary Contact Person{requiredMark(formData.contactPerson)}
                 </label>
                 <input
                   type="text"
@@ -953,7 +849,6 @@ function EditProspectForm() {
                   value={formData.contactPerson}
                   onChange={handleChange}
                   placeholder="Enter full contact name"
-                  required
                   className="w-full h-[30px] px-2.5 text-[0.6875rem] font-medium rounded-md border border-[#e3dfdf] bg-white text-[#1c1a1a] placeholder:text-gray-400 focus:outline-none focus:ring-1 focus:ring-[#6b0f0f]/20 focus:border-[#6b0f0f] transition"
                 />
               </div>
@@ -988,7 +883,7 @@ function EditProspectForm() {
 
               <div>
                 <label className="block text-[0.65625rem] font-medium text-[#5c5757] mb-0.5">
-                  Mobile / Phone Number
+                  Mobile / Phone Number{requiredMark(formData.phone)}
                 </label>
                 <input
                   type="tel"
@@ -996,7 +891,6 @@ function EditProspectForm() {
                   value={formData.phone}
                   onChange={handleChange}
                   placeholder="Enter phone number"
-                  required
                   className="w-full h-[30px] px-2.5 text-[0.6875rem] font-medium rounded-md border border-[#e3dfdf] bg-white text-[#1c1a1a] placeholder:text-gray-400 focus:outline-none focus:ring-1 focus:ring-[#6b0f0f]/20 focus:border-[#6b0f0f] transition"
                 />
               </div>
@@ -1039,7 +933,7 @@ function EditProspectForm() {
             <div className="grid grid-cols-1 min-[1100px]:grid-cols-3 gap-x-4 gap-y-2.5 mb-2.5">
               <div>
                 <label className="block text-[0.65625rem] font-medium text-[#5c5757] mb-0.5">
-                  Target Campaign
+                  Target Campaign{requiredMark(formData.targetCampaign)}
                 </label>
                 <ProspectSelectMenu
                   value={formData.targetCampaign}
@@ -1053,7 +947,7 @@ function EditProspectForm() {
 
               <div>
                 <label className="block text-[0.65625rem] font-medium text-[#5c5757] mb-0.5">
-                  Target Amount (₱)
+                  Target Amount (₱){requiredMark(formData.targetAmount)}
                 </label>
                 <input
                   type="number"
@@ -1061,7 +955,6 @@ function EditProspectForm() {
                   value={formData.targetAmount}
                   onChange={handleChange}
                   placeholder="500,000"
-                  required
                   min={0}
                   className="w-full h-[30px] px-2.5 text-[0.6875rem] font-medium rounded-md border border-[#e3dfdf] bg-white text-[#1c1a1a] placeholder:text-gray-400 focus:outline-none focus:ring-1 focus:ring-[#6b0f0f]/20 focus:border-[#6b0f0f] transition"
                 />
@@ -1069,9 +962,10 @@ function EditProspectForm() {
 
               <div>
                 <label className="block text-[0.65625rem] font-medium text-[#5c5757] mb-0.5">
-                  Pipeline Status
+                  Pipeline Status{requiredMark(formData.pipelineStatus)}
                 </label>
                 <ProspectSelectMenu
+                  disabled={isSecured}
                   value={formData.pipelineStatus}
                   onChange={(val) => {
                     if (val === "Secured Donor") {
@@ -1103,7 +997,7 @@ function EditProspectForm() {
 
               <div>
                 <label className="block text-[0.65625rem] font-medium text-[#5c5757] mb-0.5">
-                  c/o (Specialist)
+                  c/o (Specialist){requiredMark(formData.assignedOfficer)}
                 </label>
                 {canReassignOwner ? (
                   <ProspectSelectMenu
@@ -1111,7 +1005,12 @@ function EditProspectForm() {
                     onChange={(val) =>
                       setFormData((prev) => ({ ...prev, assignedOfficer: val as any }))
                     }
-                    options={ASSIGNED_OFFICER_OPTIONS}
+                    options={
+                      !formData.assignedOfficer ||
+                      officerOptions.includes(formData.assignedOfficer)
+                        ? officerOptions
+                        : [formData.assignedOfficer, ...officerOptions]
+                    }
                     placeholder="Select officer"
                     direction="up"
                   />
@@ -1137,7 +1036,30 @@ function EditProspectForm() {
                 />
               </div>
             </div>
+
+            <div>
+              <label className="block text-[0.65625rem] font-medium text-[#5c5757] mb-0.5">
+                Next Step Action Plan
+              </label>
+              <textarea
+                name="actionPlan"
+                value={formData.actionPlan}
+                onChange={handleChange}
+                rows={2}
+                placeholder="Enter next action plan steps..."
+                className="w-full h-[64px] px-2.5 py-1.5 text-[0.6875rem] font-medium rounded-md border border-[#e3dfdf] bg-white text-[#1c1a1a] placeholder:text-gray-400 focus:outline-none focus:ring-1 focus:ring-[#6b0f0f]/20 focus:border-[#6b0f0f] transition resize-none"
+              />
+            </div>
           </div>
+
+          {formError && (
+            <div
+              className="p-2.5 rounded-md bg-red-50 border border-red-200 text-red-700 text-[0.6875rem]"
+              role="alert"
+            >
+              {formError}
+            </div>
+          )}
         </div>
 
         {/* Card Footer Actions - only visible for conversion officers with write access */}
@@ -1243,7 +1165,7 @@ function EditProspectForm() {
                 <tr>
                   <td className="px-3.5 py-2 text-[#1c1a1a] font-medium whitespace-nowrap text-[0.65625rem]">
                     {proposalRecord?.id
-                      ? `PROP-${new Date().getFullYear()}-${String(proposalRecord.id).padStart(4, "0")}`
+                      ? `PROP-${new Date(proposalRecord.created_at).getFullYear()}-${String(proposalRecord.id).padStart(4, "0")}`
                       : `PROP-2026-${(formData.prospectName.replace(/[^A-Za-z]/g, "").slice(0, 4) || "LEAD").toUpperCase()}`}
                   </td>
                   <td className="px-3.5 py-2 text-[#1c1a1a] whitespace-nowrap text-[0.65625rem]">
@@ -1437,8 +1359,9 @@ function EditProspectForm() {
                     <ProspectSelectMenu
                       value={modalStage}
                       onChange={(val) => setModalStage(val as PipelineStatusEnum)}
-                      options={PIPELINE_STAGES}
+                      options={outreachStageOptions}
                       placeholder="Select status"
+                      disabled={isSecured}
                     />
                   </div>
 
@@ -1496,10 +1419,10 @@ function EditProspectForm() {
                   <button
                     type="button"
                     onClick={handleTrackCallSubmit}
-                    disabled={!modalHeader.trim() || !modalCallNotes.trim()}
+                    disabled={!modalHeader.trim() || !modalCallNotes.trim() || isSavingOutreach}
                     className="h-[28px] px-4 text-[0.65625rem] font-medium text-white bg-[#6b0f0f] hover:bg-[#520b0b] disabled:bg-gray-300 disabled:cursor-not-allowed rounded-md transition shadow-xs cursor-pointer"
                   >
-                    Save Outreach
+                    {isSavingOutreach ? "Saving..." : "Save Outreach"}
                   </button>
                 </div>
               </div>

@@ -164,6 +164,7 @@ export interface Transaction {
   treasury_clearance_status: TreasuryClearanceStatusEnum
   deposit_clearance_date: string | null
   fulfillment_date: string | null
+  notes: string | null
   created_at: string
   updated_at: string
 }

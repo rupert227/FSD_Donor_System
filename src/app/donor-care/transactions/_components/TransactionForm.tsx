@@ -12,6 +12,7 @@ import {
 import { getDonors, type DonorDetail } from "@/lib/donors/actions";
 import {
   createTransaction,
+  getDonorLastSourceOfFunds,
   getTransactionById,
   updateTransaction,
 } from "@/lib/transactions/actions";
@@ -60,14 +61,21 @@ function formatDate(value: string): string {
   });
 }
 
-// The table needs a source of funds, but it comes from the donor, not the form.
-// Corporate and Individual map one to one. Community and International donors
-// give through more than one source, so these are only the most common match.
-const SOURCE_BY_DONOR_TYPE: Record<string, SourceOfFundsEnum> = {
+// Where the money comes from. Staff confirm it for every gift: a donor's earlier
+// gifts are only the starting point, since Community and International donors
+// give through more than one source.
+const SOURCE_OF_FUNDS_OPTIONS: SourceOfFundsEnum[] = [
+  "Corporate Partners",
+  "Direct (Individual)",
+  "Church Institutions",
+  "Community/Association",
+  "Social Enterprise",
+];
+
+// Only these donor types map to one source. The others start blank until picked.
+const DEFAULT_SOURCE_BY_DONOR_TYPE: Record<string, SourceOfFundsEnum> = {
   corporate: "Corporate Partners",
   individual: "Direct (Individual)",
-  community: "Church Institutions",
-  international: "Community/Association",
 };
 
 // Same classes as the Add Donor / Add Prospect forms
@@ -194,8 +202,9 @@ interface FormState {
   streetAddress: string;
   cityProvince: string;
   assignedOfficer: string; // shown as c/o (Specialist) on Edit
-  // Taken from the donor, never typed
+  // Picked by staff (starts from the donor's last gift)
   sourceOfFunds: SourceOfFundsEnum | "";
+  // Taken from the donor, never typed
   campaignName: TargetCampaignEnum | "";
   codRequested: boolean;
   // Contribution details
@@ -212,8 +221,9 @@ interface FormState {
   fulfillmentDate: string;
   // Kept as loaded on edit. A new transaction is dated today when saved.
   transactionDate: string;
-  // UI-only for now: the transactions table has no columns for these two.
+  // Saved on the certificate_of_donation row
   codIssuanceDate: string;
+  // Saved in transactions.notes
   notes: string;
 }
 
@@ -287,7 +297,7 @@ function stageOf(f: FormState): TreasuryClearanceStatusEnum {
 // What staff need to do to move a transaction on from each stage
 const NEXT_STEP: Record<TreasuryClearanceStatusEnum, string> = {
   "Receipt Verification":
-    "Next: enter the DR / OR no. once Treasury confirms the deposit and issues the receipt.",
+    "Next: enter the amount collected and the deposit clearance date, then the DR / OR no. once Treasury issues the receipt.",
   "Certificate Creation":
     "Next: enter the COD no., then the COD issuance date once Finance returns the certificate.",
   "Dispatch Preparation":
@@ -324,15 +334,25 @@ export function TransactionForm({ mode }: { mode: "add" | "edit" }) {
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) =>
     setForm((prev) => ({ ...prev, [key]: value }));
 
+  // The donor picker, reachable from the loader below (pickDonor is declared later)
+  const pickDonorRef = useRef<(d: DonorDetail) => void>(() => {});
+  const presetDonorParam = isEdit ? null : searchParams.get("donorId");
+
   // Add mode: load donors for the picker
   useEffect(() => {
     if (isEdit) return;
     let cancelled = false;
+    // Opened from a "Donor secured" or "Donor recommitted" notice: that donor is
+    // picked already (?donorId=...), the first time the list loads.
+    let presetDonorId = Number(presetDonorParam) || null;
     const loadDonors = () =>
       getDonors().then((list) => {
         if (cancelled) return;
         setDonors(list);
         setDonorsLoaded(true);
+        const preset = presetDonorId ? list.find((d) => d.id === presetDonorId) : undefined;
+        presetDonorId = null;
+        if (preset) pickDonorRef.current(preset);
       });
     loadDonors();
     // A donor added in another tab shows up as soon as staff come back to this one
@@ -341,7 +361,7 @@ export function TransactionForm({ mode }: { mode: "add" | "edit" }) {
       cancelled = true;
       window.removeEventListener("focus", loadDonors);
     };
-  }, [isEdit]);
+  }, [isEdit, presetDonorParam]);
 
   // Edit mode: load the transaction
   useEffect(() => {
@@ -389,6 +409,7 @@ export function TransactionForm({ mode }: { mode: "add" | "edit" }) {
         fulfillmentDate: tx.fulfillment_date ?? "",
         codIssuanceDate: tx.cod_issuance_date ?? "",
         transactionDate: tx.transaction_date,
+        notes: tx.notes,
       });
       setLoading(false);
     })();
@@ -429,26 +450,35 @@ export function TransactionForm({ mode }: { mode: "add" | "edit" }) {
       mobileNumber: d.mobile_number,
       streetAddress: street,
       cityProvince: city,
-      sourceOfFunds: SOURCE_BY_DONOR_TYPE[d.donor_type] ?? "",
+      sourceOfFunds: DEFAULT_SOURCE_BY_DONOR_TYPE[d.donor_type] ?? "",
       campaignName: d.target_campaign,
       codRequested: Boolean(d.cod_requested),
       assignedOfficer: d.assigned_officer,
     }));
     setDonorOpen(false);
+    // Start from the source of the donor's last gift, if they have one
+    getDonorLastSourceOfFunds(d.id).then((source) => {
+      if (!source) return;
+      setForm((prev) => (prev.donorId === d.id ? { ...prev, sourceOfFunds: source } : prev));
+    });
   }
+  useEffect(() => {
+    pickDonorRef.current = pickDonor;
+  });
+
 
   // Saves the given form values. Used by the Save button and by "Mark as finalized".
   async function save(values: FormState, successTitle?: string) {
     setError(null);
 
-    if (!values.donorId || !values.sourceOfFunds || !values.campaignName) {
+    if (!values.donorId || !values.campaignName) {
       setError(
         "Select a donor from the list. If the donor isn't there yet, add them as a new donor first.",
       );
       return;
     }
-    if (!values.paymentMethod) {
-      setError("Payment method is required.");
+    if (!values.sourceOfFunds || !values.paymentMethod || !(Number(values.amountPledge) > 0)) {
+      setError("Fill in all fields marked with *. The amount must be more than 0.");
       return;
     }
 
@@ -474,6 +504,7 @@ export function TransactionForm({ mode }: { mode: "add" | "edit" }) {
       // Blank on add: a PENDING placeholder is saved until Treasury issues the real one
       officialReceiptNo: values.officialReceiptNo.trim() || stored.receiptNo,
       codRequested: values.codRequested,
+      notes: values.notes,
       ...(isEdit && {
         taxCertificateNo: values.taxCertificateNo,
         codIssuanceDate: values.codIssuanceDate || null,
@@ -588,6 +619,12 @@ export function TransactionForm({ mode }: { mode: "add" | "edit" }) {
   const depositDateOpen = isCash || Boolean(form.bankReferenceNo.trim());
   const codDateOpen = form.codRequested && Boolean(form.taxCertificateNo.trim());
   const fulfillmentDateOpen = Boolean(form.officialReceiptNo.trim());
+  // Treasury issues the DR / OR only once the money is verified: cash is in hand;
+  // a bank transfer or check needs its amount collected and cleared deposit first.
+  const receiptOpen = isCash
+    ? Number(form.amountPledge) > 0
+    : Number(form.amountCollected) > 0 && Boolean(form.depositClearanceDate);
+  const receiptBlocked = !receiptLocked && !receiptOpen && !form.officialReceiptNo.trim();
 
   const depositClearanceField = (
     <Field label="Deposit Clearance Date">
@@ -661,10 +698,20 @@ export function TransactionForm({ mode }: { mode: "add" | "edit" }) {
             fulfillmentDate: value.trim() ? prev.fulfillmentDate : "",
           }));
         }}
-        readOnly={receiptLocked}
-        title={receiptLocked ? "Issued receipt numbers can't be changed" : undefined}
-        placeholder="Not issued yet"
-        className={receiptLocked ? LOCKED_INPUT_CLS : INPUT_CLS}
+        readOnly={receiptLocked || receiptBlocked}
+        title={
+          receiptLocked
+            ? "Issued receipt numbers can't be changed"
+            : receiptBlocked
+              ? "Treasury issues the DR / OR once the deposit is verified"
+              : undefined
+        }
+        placeholder={
+          receiptBlocked
+            ? "Enter the amount collected and deposit clearance date first"
+            : "Not issued yet"
+        }
+        className={receiptLocked || receiptBlocked ? LOCKED_INPUT_CLS : INPUT_CLS}
       />
     </Field>
   );
@@ -1006,6 +1053,17 @@ export function TransactionForm({ mode }: { mode: "add" | "edit" }) {
                   onChange={(v) => set("paymentMethod", v as PaymentMethodEnum)}
                   options={PAYMENT_METHOD_OPTIONS}
                   placeholder="Select payment method"
+                />
+              </Field>
+              <Field label="Source of Funds" required>
+                <ProspectSelectMenu
+                  value={form.sourceOfFunds}
+                  onChange={(v) => set("sourceOfFunds", v as SourceOfFundsEnum)}
+                  options={SOURCE_OF_FUNDS_OPTIONS}
+                  placeholder={
+                    !isEdit && !form.donorId ? "Select a donor first" : "Select source of funds"
+                  }
+                  disabled={!isEdit && !form.donorId}
                 />
               </Field>
               {/* Add: the COD request. Edit: the deposit bank (the COD request

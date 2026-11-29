@@ -232,6 +232,7 @@ CREATE TABLE IF NOT EXISTS transactions (
   treasury_clearance_status treasury_clearance_status_enum NOT NULL DEFAULT 'Receipt Verification',
   deposit_clearance_date DATE,
   fulfillment_date DATE,
+  notes TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );

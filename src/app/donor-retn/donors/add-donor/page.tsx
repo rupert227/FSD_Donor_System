@@ -8,6 +8,7 @@ import { AppShell } from "@/components/AppShell";
 import { getNavbarPreset, moduleName } from "@/app/donor-retn/struct";
 import { useDocumentTitle } from "@/components/Navbar";
 import { useUserRole } from "@/lib/use-user-role";
+import { useOfficerNames } from "@/lib/use-officer-names";
 import {
   ProspectDatePicker,
   ProspectSelectMenu,
@@ -53,16 +54,12 @@ const DONOR_TENURE_OPTIONS: DonorTenureEnum[] = [
   "3+ Years Loyal",
 ];
 
-const ASSIGNED_OFFICER_OPTIONS = [
-  "Officer J. Reyes",
-  "Officer A. Tan",
-  "Officer M. Cruz",
-];
 
 function AddDonorForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { officerName, canWriteModule } = useUserRole();
+  const officerOptions = useOfficerNames("Retention Officer");
   const canWrite = canWriteModule("donor-retn");
 
   const fromParam = searchParams.get("from");
@@ -115,7 +112,7 @@ function AddDonorForm() {
     targetCampaign: "Health and Disaster Relief" as TargetCampaignEnum,
     engagementStatus: "Uncontacted" as EngagementStatusEnum,
     donorTenure: "New Renewal" as DonorTenureEnum,
-    assignedOfficer: "Officer J. Reyes",
+    assignedOfficer: "",
     targetFollowupDate: "",
     lastContactDate: "",
   });
@@ -129,21 +126,16 @@ function AddDonorForm() {
     setFormData((prev) => ({ ...prev, [name]: value }));
   };
 
+  // A Retention Officer adding a donor owns it; anyone else picks an officer
+  // (the first one is preselected).
   useEffect(() => {
-    if (officerName) {
-      const matched = ASSIGNED_OFFICER_OPTIONS.find(
-        (opt) =>
-          officerName
-            .toLowerCase()
-            .includes(opt.replace("Officer ", "").toLowerCase()) ||
-          opt.toLowerCase().includes(officerName.toLowerCase())
-      );
-      setFormData((prev) => ({
-        ...prev,
-        assignedOfficer: matched || officerName,
-      }));
-    }
-  }, [officerName]);
+    if (officerOptions.length === 0) return;
+    setFormData((prev) => {
+      if (prev.assignedOfficer) return prev;
+      const mine = officerName && officerOptions.includes(officerName) ? officerName : null;
+      return { ...prev, assignedOfficer: mine ?? officerOptions[0] };
+    });
+  }, [officerName, officerOptions]);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -363,7 +355,7 @@ function AddDonorForm() {
 
                 <div className="min-w-0">
                   <label className="block text-[0.65625rem] font-medium text-[#5c5757] mb-0.5">
-                    Street Address
+                    Street Address <span className="text-[#b42318]">*</span>
                   </label>
                   <input
                     type="text"
@@ -371,13 +363,14 @@ function AddDonorForm() {
                     value={formData.streetAddress}
                     onChange={handleChange}
                     placeholder="Enter street address"
+                    required
                     className="w-full h-[30px] px-2.5 text-[0.6875rem] font-medium rounded-md border border-[#e3dfdf] bg-white text-[#1c1a1a] placeholder:text-gray-400 focus:outline-none focus:ring-1 focus:ring-[#6b0f0f]/20 focus:border-[#6b0f0f] transition min-w-0"
                   />
                 </div>
 
                 <div className="min-w-0">
                   <label className="block text-[0.65625rem] font-medium text-[#5c5757] mb-0.5">
-                    City & Province
+                    City & Province <span className="text-[#b42318]">*</span>
                   </label>
                   <input
                     type="text"
@@ -385,6 +378,7 @@ function AddDonorForm() {
                     value={formData.cityProvince}
                     onChange={handleChange}
                     placeholder="Enter city and province"
+                    required
                     className="w-full h-[30px] px-2.5 text-[0.6875rem] font-medium rounded-md border border-[#e3dfdf] bg-white text-[#1c1a1a] placeholder:text-gray-400 focus:outline-none focus:ring-1 focus:ring-[#6b0f0f]/20 focus:border-[#6b0f0f] transition min-w-0"
                   />
                 </div>
@@ -485,7 +479,7 @@ function AddDonorForm() {
                     onChange={(val) =>
                       setFormData((prev) => ({ ...prev, assignedOfficer: val }))
                     }
-                    options={ASSIGNED_OFFICER_OPTIONS}
+                    options={officerOptions}
                     placeholder="Select assigned officer"
                     direction="up"
                   />
