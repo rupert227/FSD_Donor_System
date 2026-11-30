@@ -145,3 +145,29 @@ Tests stay untracked on the feature branch and move to `dti0-35-e2e-tests` at th
 - A PDF of the Certificate of Donation as a second attachment.
 - Changing the donor's engagement status on send.
 - Changing the receipts builder.
+
+## What changed while building
+
+Written after the build and the live run (12 live tests and 9 pure tests passed).
+
+- **Sent status is shown in two places, not one chip.** The top chip only says "Sent" (or "Dispatch prepared"). The "Sent on <date and
+  time> via <method>" line, in Asia/Manila time, sits in the "Dispatch status" box of the Send details card, with the saved subject and
+  message as plain text below it.
+- **Chip colours.** "Dispatch prepared" uses the amber token. "Sent" uses the neutral grey token, because the project has no green
+  success token.
+- **Role gate wording.** A Division Head sees the whole screen and the note "You can review this letter, but your role cannot send it",
+  with no Send button. The role is also checked in the server action before any email work, because reading a letter is open to
+  Division Head and the database alone would only stop the final update.
+- **A failure after the email.** If the email goes out but marking the letter Sent fails, the action returns `emailAlreadySent` and the
+  screen disables Send, so the officer cannot email the donor twice. The error text tells them to tell the team before trying again.
+- **Subject limit.** The subject is capped at 200 characters (input `maxLength` and a server check).
+- **Live tests.** They run against the live project with the app in `MAIL_MODE=dry-run`. They use one transaction (469 by default,
+  `E2E_TRANSACTION_ID`) and put it back to Dispatch Preparation before each test, because sending finalizes it. The password is read
+  from the gitignored `.env.e2e`. The email screen test only clicks Send after it sees the "Test mode" note. Sent test letters cannot be
+  deleted from the app, so they carry "E2E TEST" in their text and are removed with
+  `delete from thank_you_letters where letter_text like '%E2E TEST%';`. An open test letter from an earlier run is reused, not an error.
+- **Known limit (unchanged).** Two officers sending the same letter at the same moment could both email the donor, because the email is
+  sent before the database step.
+- **Wording to decide (DTI0-28's file).** For email delivery the saved letter text says "We also attach Certificate of Donation No. ...",
+  but only the letter PDF is attached. Decide whether `src/lib/thank-you-letter.ts` should say "enclose" or name the certificate
+  differently.
