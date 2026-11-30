@@ -807,18 +807,23 @@ export function TransactionForm({ mode }: { mode: "add" | "edit" }) {
             <div className="flex w-full flex-row flex-nowrap items-center gap-1.5 sm:gap-2 min-[1100px]:w-auto">
               {canWrite ? (
                 <>
-                  {/* The letter quotes the DR/OR no. (and encloses the certificate),
-                      so it opens at Dispatch Preparation, when both are in */}
-                  {stageIndex >= 2 ? (
+                  {/* The letter quotes the DR/OR no. (and encloses the certificate), so it
+                      opens the builder at Dispatch Preparation, when both are in. Once the
+                      transaction is finalized the letter has been sent, so it closes again. */}
+                  {stage === "Dispatch Preparation" ? (
                     <Link
-                      href={`/donor-care/receipts/send-receipt?transactionId=${idParam}`}
+                      href={`/donor-care/receipts?transactionId=${idParam}`}
                       className={HEADER_BTN_CLS}
                     >
                       Generate thank-you letter
                     </Link>
                   ) : (
                     <span
-                      title="Available once the DR / OR no. is in (and the certificate is issued, if requested)"
+                      title={
+                        stage === "Transaction Finalized"
+                          ? "This transaction is already finalized"
+                          : "Available once the DR / OR no. is in (and the certificate is issued, if requested)"
+                      }
                       className={`${HEADER_BTN_CLS} cursor-not-allowed opacity-50`}
                     >
                       Generate thank-you letter

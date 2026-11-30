@@ -285,6 +285,41 @@ Everyone signed in can read renewals. Only the Retention Officer, Donor Care Off
 
 Sending a renewal (`send_renewal()`) marks it `Sent`, stores `delivery_preference`, `dispatched_at`, `email_subject` and `email_body`, and adds a line to `donor_outreach_activities` ("Renewal letter sent by ..."), all in the same transaction. It only works on a `Generated` renewal, and an `Email PDF (Softcopy)` send needs a valid donor email address. It does not change the donor's `engagement_status`. A database trigger (`trigger_block_sent_renewal_changes`) locks a renewal that is already `Sent`: its content and dispatch details cannot change. The only exception is `created_by`, which Postgres clears when the officer's account is deleted. Reopening a sent renewal will need a higher role's approval (a separate feature).
 
+## 6c. `thank_you_letters`
+
+Stores generated thank-you letters (the receipt letter sent to a donor once their gift is cleared) as saved text. It has the same shape as `renewals`, but it points at a transaction. One row per generated letter.
+
+- **`id`** (`INTEGER`, `PK`, `AUTO_INCREMENT`, `UNIQUE`)  
+  Unique letter record identifier.
+- **`transaction_id`** (`INTEGER`, `FK`, `NOT NULL`)  
+  Foreign key reference to the transaction the letter thanks the donor for. A transaction with saved letters cannot be deleted.
+- **`template_id`** (`VARCHAR(50)`, `NOT NULL`)  
+  Template the letter was started from (reference only).
+- **`letter_date`** (`DATE`, `NOT NULL`)  
+  Date printed on the letter.
+- **`signatory_name`** (`VARCHAR(100)`, `NOT NULL`) and **`signatory_title`** (`VARCHAR(100)`, `NULLABLE`)  
+  Who signs the letter.
+- **`letter_text`** (`TEXT`, `NOT NULL`)  
+  The final letter text, including any edits the officer made.
+- **`cleared_amount`** (`DECIMAL(14,2)`, `NULLABLE`)  
+  The amount the letter thanks the donor for. The database copies it from `transactions.amount_collected`; the browser cannot set it.
+- **`status`** (`thank_you_letter_status_enum`, `NOT NULL`, default `Generated`)  
+  `Generated` (saved, not yet sent) or `Sent`.
+- **`delivery_preference`** (`delivery_preference_enum`, `NOT NULL`, default `Email PDF (Softcopy)`)  
+  How the letter is delivered. Prefilled from the transaction's certificate when there is one; the officer can change it.
+- **`dispatched_at`**, **`email_subject`**, **`email_body`** (all `NULLABLE`)  
+  Empty until a letter is sent (DTI0-30, Send Receipt).
+- **`created_by`** (`INTEGER`, `FK`, `NULLABLE`)  
+  Foreign key reference to the user account that generated the letter. Set by the database from the signed-in user.
+- **`created_at`**, **`updated_at`** (`TIMESTAMPTZ`)  
+  Maintained by the database.
+
+A transaction can have at most one `Generated` (unsent) letter. A partial unique index enforces this in the database.
+
+Generating a letter (`generate_thank_you_letter()`) only works for a transaction in `Dispatch Preparation` with a real OR no. (not a `PENDING-` placeholder). If the transaction already has an unsent letter, that letter is updated instead of a second one being added. Generating does not change the transaction's `treasury_clearance_status` and writes no history line; the transaction is finalized when the letter is sent (DTI0-30).
+
+Donor Care Officers, Division Heads and System Administrators can read letters. Only Donor Care Officers and System Administrators can create or update them. Letters cannot be deleted from the app.
+
 ## 7. `officer_profiles`
 
 Stores staff details used in letters, kept separate from the sign-in credentials in `user_accounts`. The officer's email is read from `user_accounts.email_address`.
