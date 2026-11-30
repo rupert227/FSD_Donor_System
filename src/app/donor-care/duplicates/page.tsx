@@ -133,6 +133,7 @@ export default function DuplicatesPage() {
   const [loading, setLoading] = useState(true);
   const [scanning, setScanning] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [showMergeConfirm, setShowMergeConfirm] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [index, setIndex] = useState(0);
   const [master, setMaster] = useState<"A" | "B">("A");
@@ -195,30 +196,26 @@ export default function DuplicatesPage() {
     }
   }
 
-  async function mergePair() {
+  function mergePair() {
     if (!pair) return;
-    const keep = master === "A" ? pair.a : pair.b;
-    const discard = master === "A" ? pair.b : pair.a;
-    const ok = window.confirm(
-      `Merge "${discard.org}" into "${keep.org}"?\n\n` +
-        `Its ${discard.txCount} transaction${discard.txCount === 1 ? "" : "s"}, renewals, ` +
-        `certificates and outreach notes move to "${keep.org}", then the duplicate ` +
-        `profile is deleted. This cannot be undone.`,
-    );
-    if (!ok) return;
+    setShowMergeConfirm(true);
+  }
 
+  async function confirmMergePair() {
+    if (!keepProfile || !discardProfile) return;
     setBusy(true);
-    const res = await mergeDonors(keep.id, discard.id);
+    const res = await mergeDonors(keepProfile.id, discardProfile.id);
     if (!res.ok) {
       setBusy(false);
       showToast({ title: "Merge failed", message: res.error, type: "error" });
       return;
     }
     await load();
+    setShowMergeConfirm(false);
     setBusy(false);
     showToast({
       title: "Profiles merged",
-      message: `${discard.org} was merged into ${keep.org}. ${res.data} transaction${res.data === 1 ? "" : "s"} moved.`,
+      message: `${discardProfile.org} was merged into ${keepProfile.org}. ${res.data} transaction${res.data === 1 ? "" : "s"} moved.`,
       type: "success",
     });
   }
@@ -531,6 +528,71 @@ export default function DuplicatesPage() {
           </span>
         </div>
       </div>
+
+      {showMergeConfirm && keepProfile && discardProfile && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="merge-confirm-title"
+          aria-describedby="merge-confirm-description"
+          onClick={() => !busy && setShowMergeConfirm(false)}
+          onKeyDown={(event) => {
+            if (event.key === "Escape" && !busy) setShowMergeConfirm(false);
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-xs"
+        >
+          <div
+            className="w-full max-w-md space-y-4 rounded-xl border border-border-soft bg-white p-5 shadow-2xl"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="flex items-start gap-3">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-red-200 bg-red-50 text-red-700">
+                <GitMerge className="h-4 w-4" />
+              </div>
+              <div>
+                <h2
+                  id="merge-confirm-title"
+                  className="text-sm font-semibold text-text-primary"
+                >
+                  Confirm donor merge
+                </h2>
+                <p
+                  id="merge-confirm-description"
+                  className="mt-1 text-[13px] leading-relaxed text-text-secondary"
+                >
+                  Merge <strong>{discardProfile.org}</strong> into{" "}
+                  <strong>{keepProfile.org}</strong>? Its{" "}
+                  {discardProfile.txCount} transaction
+                  {discardProfile.txCount === 1 ? "" : "s"}, renewals,
+                  certificates, and outreach notes will move to the kept profile.
+                  The duplicate profile will then be deleted. This cannot be
+                  undone.
+                </p>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                autoFocus
+                onClick={() => setShowMergeConfirm(false)}
+                disabled={busy}
+                className="rounded-button border border-border-strong bg-white px-3 py-1.5 text-[13px] font-medium text-text-primary hover:bg-surface-soft-hover disabled:cursor-default disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={confirmMergePair}
+                disabled={busy}
+                className="flex items-center gap-2 rounded-button bg-brand-primary px-3.5 py-1.5 text-[13px] font-semibold text-white hover:opacity-90 disabled:cursor-default disabled:opacity-60"
+              >
+                <GitMerge className="h-3.5 w-3.5" />
+                {busy ? "Merging..." : `Merge into Profile ${master}`}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </AppShell>
   );
 }
