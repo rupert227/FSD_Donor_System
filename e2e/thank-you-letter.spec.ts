@@ -51,10 +51,12 @@ test("with a certificate and email delivery", () => {
   expect(text).toContain("Dear Elena Jimenez,");
   expect(text).toContain("**₱450,000.00**");
   expect(text).toContain("received and cleared on November 12, 2026");
-  expect(text).toContain("Attached is our Official Receipt (OR) No. **OR-2026-0412**");
+  expect(text).toContain("This letter acknowledges our Official Receipt (OR) No. **OR-2026-0412** for your donation.");
   expect(text).toContain(
-    "We also attach Certificate of Donation No. **COD-2026-017**, issued on November 20, 2026.",
+    "Your Certificate of Donation No. **COD-2026-017**, issued on November 20, 2026, is on file with us for BIR tax-deduction purposes. We will gladly send a copy on request.",
   );
+  // Only the letter is attached to the email, so the text must not say the receipt or certificate is.
+  expect(text).not.toMatch(/attach/i);
   expect(text.endsWith("**Fr. Anton C.T. Pascual**\nExecutive Director")).toBe(true);
 });
 
@@ -77,7 +79,7 @@ test("no certificate leaves the COD sentence out", () => {
 
 test("a certificate without an issuance date leaves out the issued-on phrase", () => {
   const text = build({ ...tx, cod: { ...tx.cod!, issuance_date: null } });
-  expect(text).toContain("We also attach Certificate of Donation No. **COD-2026-017**.");
+  expect(text).toContain("Your Certificate of Donation No. **COD-2026-017** is on file with us");
   expect(text).not.toContain("issued on");
 });
 
