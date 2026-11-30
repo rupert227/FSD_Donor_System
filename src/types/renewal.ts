@@ -1,4 +1,4 @@
-import type { DonorProfile } from "@/types";
+import type { DeliveryPreferenceEnum, DonorProfile, RenewalStatusEnum } from "@/types";
 import type { OfficerContact } from "@/types/proposal";
 
 // The donor fields a renewal letter needs, taken from the database type so
@@ -21,4 +21,26 @@ export type Donor = Pick<
 export type BuilderDonor = Donor & {
   latest_pledge: number | null;
   officer: OfficerContact | null;
+};
+
+// A saved renewal plus the donor fields the Send Renewal screen shows.
+export type SendableRenewal = {
+  id: number;
+  status: RenewalStatusEnum;
+  letter_text: string;
+  letter_date: string;
+  renewal_amount: number | null;
+  delivery_preference: DeliveryPreferenceEnum | null;
+  dispatched_at: string | null;
+  email_subject: string | null;
+  email_body: string | null;
+  donor: Pick<
+    DonorProfile,
+    | "donor_name"
+    | "primary_contact_person"
+    | "email_address"
+    | "delivery_address"
+    | "target_campaign"
+    | "assigned_officer"
+  >;
 };
