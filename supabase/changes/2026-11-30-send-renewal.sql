@@ -8,6 +8,9 @@
 
 -- ------------------------------------------------------------------
 -- 1. Lock: a renewal that is already Sent cannot be changed any more.
+--    The letter, the amounts and the dispatch details are locked. The only change allowed
+--    is Postgres clearing created_by (ON DELETE SET NULL) when the officer's account is deleted,
+--    plus the updated_at stamp that goes with it.
 --    (Reopening one will need a higher role's approval; that is a separate feature.)
 -- ------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.block_sent_renewal_changes()
@@ -16,7 +19,9 @@ LANGUAGE plpgsql
 SET search_path = public
 AS $$
 BEGIN
-  IF OLD.status = 'Sent' THEN
+  IF OLD.status = 'Sent'
+     AND (to_jsonb(NEW) - 'created_by' - 'updated_at')
+         IS DISTINCT FROM (to_jsonb(OLD) - 'created_by' - 'updated_at') THEN
     RAISE EXCEPTION 'Renewal % has already been sent and can no longer be changed.', OLD.id;
   END IF;
   RETURN NEW;
