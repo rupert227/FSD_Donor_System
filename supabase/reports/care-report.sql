@@ -3,9 +3,6 @@ create or replace function public.care_report (
   p_compare_year INTEGER default null,
   p_source_of_funds source_of_funds_enum default null
 ) RETURNS JSONB LANGUAGE SQL as $$
--- Only the latest two years are offered. With no year picked, compare the latest
--- year with the one before it
--- (both all-years would make the Net Difference and Growth Rate always zero).
 WITH latest AS (
   SELECT COALESCE(MAX(EXTRACT(YEAR FROM transaction_date))::INTEGER, EXTRACT(YEAR FROM NOW())::INTEGER) AS y
   FROM transactions
@@ -18,7 +15,7 @@ pr AS (
 ),
 options AS (
   SELECT
-    COALESCE((SELECT jsonb_agg(jsonb_build_object('key', y::TEXT, 'label', y::TEXT) ORDER BY y DESC) FROM (SELECT y FROM (SELECT DISTINCT EXTRACT(YEAR FROM transaction_date)::INTEGER AS y FROM transactions) all_years WHERE y <= (SELECT l.y FROM latest l) ORDER BY y DESC LIMIT 2) years), '[]'::JSONB) AS year_options,
+    COALESCE((SELECT jsonb_agg(jsonb_build_object('key', y::TEXT, 'label', y::TEXT) ORDER BY y DESC) FROM (SELECT DISTINCT EXTRACT(YEAR FROM transaction_date)::INTEGER AS y FROM transactions) years), '[]'::JSONB) AS year_options,
     COALESCE((SELECT jsonb_agg(jsonb_build_object('key', s, 'label', s) ORDER BY s) FROM (SELECT DISTINCT source_of_funds::TEXT AS s FROM transactions) sources), '[]'::JSONB) AS source_options
 ),
 filtered_transactions AS (

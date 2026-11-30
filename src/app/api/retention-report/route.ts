@@ -48,9 +48,11 @@ export async function GET(request: Request) {
     const targetCampaign = searchParams.get("targetCampaign") ?? undefined;
     const engagementStatus = searchParams.get("engagementStatus") ?? undefined;
 
+    /*
     console.log(
       `[GET] Retention report filters: ${year}, ${targetCampaign}, ${engagementStatus}`,
     );
+    */
 
     const supabase = await createClient();
 

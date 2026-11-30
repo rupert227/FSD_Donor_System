@@ -143,6 +143,8 @@ export namespace Dashboard {
   export interface RevenueReceipts {
     timestamp?: string | none;
     page?: number | none;
+    year?: string | none;
+    month?: string | none;
     nameOrder?: string | none;
     priceOrder?: string | none;
     dateOrder?: string | none;
@@ -161,6 +163,8 @@ export namespace Dashboard {
   export const emptyRevenueReceipts: RevenueReceipts = {
     timestamp: undefined,
     page: undefined,
+    year: undefined,
+    month: undefined,
     nameOrder: undefined,
     priceOrder: undefined,
     dateOrder: undefined,

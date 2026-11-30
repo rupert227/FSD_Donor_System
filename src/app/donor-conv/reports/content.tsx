@@ -164,7 +164,7 @@ export default function ReportsPageContent() {
     );
   };
 
-  const applyFiltersAction = async () => {
+  const applyFiltersAction = () => {
     setIsApplyingFilters(true);
     setReportIsReady(false);
 
@@ -195,14 +195,12 @@ export default function ReportsPageContent() {
   };
 
   const resetFiltersAction = () => {
-    // Reset goes back to the default: the latest year, everything else "All"
-    const latestYear = report.yearOptions?.[0];
-    setYear(latestYear);
+    setYear(undefined);
     setDonorType(undefined);
     setTargetCampaign(undefined);
 
     selectedFilters.current.donorType = undefined;
-    selectedFilters.current.year = latestYear?.key;
+    selectedFilters.current.year = undefined;
     selectedFilters.current.targetCampaign = undefined;
 
     setApplyIsEnabled(hasFilterChanges());
@@ -262,8 +260,9 @@ export default function ReportsPageContent() {
                 </label>
               )}
               <DropdownList
-                label="Select year"
+                label="All years"
                 selectedKey={year?.key}
+                deselectOption={{ key: undefined, label: "All years" }}
                 options={report.yearOptions}
                 onChange={(option) => {
                   selectedFilters.current.year = option.key;
@@ -286,7 +285,6 @@ export default function ReportsPageContent() {
                 label="All donor types"
                 selectedKey={donorType?.key}
                 deselectOption={{ key: undefined, label: "All donor types" }}
-                deselectAsValue
                 options={report.donorTypeOptions}
                 onChange={(option) => {
                   selectedFilters.current.donorType = option.key;
@@ -306,10 +304,12 @@ export default function ReportsPageContent() {
                 </label>
               )}
               <DropdownList
-                label="All campaigns"
+                label="All target campaigns"
                 selectedKey={targetCampaign?.key}
-                deselectOption={{ key: undefined, label: "All campaigns" }}
-                deselectAsValue
+                deselectOption={{
+                  key: undefined,
+                  label: "All target campaigns",
+                }}
                 options={report.targetCampaignOptions}
                 width={14}
                 onChange={(option) => {

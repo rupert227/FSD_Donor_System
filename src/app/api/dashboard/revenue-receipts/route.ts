@@ -4,18 +4,14 @@ import { createClient } from "@/lib/supabase/server";
 export const mockReport: Dashboard.RevenueReceipts = {
   timestamp: undefined,
   page: undefined,
+  year: undefined,
+  month: undefined,
   nameOrder: undefined,
   priceOrder: undefined,
   dateOrder: undefined,
   status: undefined,
-  totalEntries: 300,
-  receipts: [
-    { name: "testa", timestamp: "time", amount: [10, 20, 0.5] },
-    { name: "testb", timestamp: "time", amount: [10, 20, 0.5] },
-    { name: "testc", timestamp: "time", amount: [10, 20, 0.5] },
-    { name: "testd", timestamp: "time", amount: [10, 20, 0.5] },
-    { name: "teste", timestamp: "time", amount: [10, 20, 0.5] },
-  ],
+  totalEntries: undefined,
+  receipts: [],
 };
 
 export async function GET(request: Request) {
@@ -30,11 +26,12 @@ export async function GET(request: Request) {
     const dateOrder = searchParams.get("dateOrder") ?? undefined;
     const status = searchParams.get("status") ?? undefined;
 
+    /*
     console.log(
       `[GET] Revenue receipts filters: ${page}, ${year}, ${month}, ${nameOrder}, ${priceOrder}, ${dateOrder}, ${status}`,
     );
+    */
 
-    /*
     const supabase = await createClient();
 
     const {
@@ -45,16 +42,19 @@ export async function GET(request: Request) {
     if (authError || !user)
       return Response.json({ error: "Unauthorized" }, { status: 401 });
 
-    const { data, error } = await supabase.rpc("retention_report", {
+    const { data, error } = await supabase.rpc("revenue_receipts", {
+      p_page: page ?? null,
       p_year: year ?? null,
-      p_target_campaign: targetCampaign ?? null,
-      p_engagement_status: engagementStatus ?? null,
+      p_month: month ?? null,
+      p_name_order: nameOrder ?? null,
+      p_price_order: priceOrder ?? null,
+      p_date_order: dateOrder ?? null,
+      p_status: status ?? null,
     });
 
     if (error) throw error;
-    */
 
-    const report = mockReport; // data as Dashboard.RevenueReceipts;
+    const report = data as Dashboard.RevenueReceipts;
 
     return Response.json(report);
   } catch (err) {
