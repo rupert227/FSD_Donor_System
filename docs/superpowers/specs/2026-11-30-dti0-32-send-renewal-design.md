@@ -39,9 +39,15 @@ so row-level security decides who may use it. In order:
    and `recorded_by` from the signed-in officer, same as `generate_renewal`.
 4. Return the renewal row. `REVOKE EXECUTE ... FROM PUBLIC, anon; GRANT EXECUTE ... TO authenticated`.
 
-**Lock trigger.** A `BEFORE UPDATE` trigger on `renewals` raises an error when `OLD.status = 'Sent'`, so a sent letter
-cannot be rewritten through a direct update either. `send_renewal` is unaffected because the row is `Generated`
-when it updates. The later approval ticket will add a controlled way to reopen a renewal.
+**Lock trigger.** A `BEFORE UPDATE` trigger on `renewals` raises an error when `OLD.status = 'Sent'` and any column
+other than `created_by` and `updated_at` changes, so a sent letter cannot be rewritten through a direct update either.
+`created_by` is left free because Postgres clears it (`ON DELETE SET NULL`) when the user account that generated the
+renewal is deleted, and that must not be blocked. `send_renewal` is unaffected because the row is `Generated` when it
+updates. The later approval ticket will add a controlled way to reopen a renewal.
+
+**Server-side role gate.** `sendRenewal` checks the signed-in user's role (`user_accounts.user_role`, a real non-null
+role that passes `canWrite(role, "donor-retn")`) before any mail work, because every signed-in role can read renewals and
+the database would otherwise refuse only after the email had gone out.
 
 Also mirrored in `supabase/schema.sql`, `docs/01-schema.md`, and `src/types/database.ts` if the types need it.
 
