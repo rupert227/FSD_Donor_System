@@ -109,10 +109,9 @@ test.describe("DTI0-25 generate renewal", () => {
 
   test("UI: the letter fills in from the donor and Generate saves it", async ({ page, request }) => {
     await signInUi(page, RETENTION, /\/donor-retn\//);
-    await page.goto("/donor-retn/renewals");
-
-    await page.getByPlaceholder("Search donor by name or campaign...").fill(uncontacted.donor_name);
-    await page.getByRole("option", { name: new RegExp(uncontacted.donor_name) }).first().click();
+    // Open the donor by id. Searching by name is not safe here: the duplicates data can hold two
+    // donors with the same name, and the first match may be one with no pledge.
+    await page.goto(`/donor-retn/renewals?donorId=${uncontacted.id}`);
 
     // The letter, file name and amount come from the record.
     await expect(page.getByText(/^Renewal_.*_\d{4}\.pdf$/).first()).toBeVisible();
