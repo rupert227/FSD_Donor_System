@@ -101,7 +101,7 @@ export default function SendReceiptPage({
     // Highlights the "Receipts" tab (index 1).
     <AppShell navbarPreset={getNavbarPreset(1)}>
       <div className="space-y-4">
-        <div className="flex items-center gap-3">
+        <div className="no-print flex items-center gap-3">
           <div className="bg-surface-soft flex size-10 shrink-0 items-center justify-center rounded-lg">
             <FileText className="size-5" aria-hidden="true" />
           </div>

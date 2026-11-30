@@ -133,7 +133,7 @@ export function SendThankYouForm({ letter, template, mailMode }: Props) {
   ];
 
   return (
-    <div className="mt-5 space-y-4">
+    <div className="mt-5 space-y-4 print:mt-0">
       {/* Top row: back link and the send button (not printed) */}
       <div className="no-print flex flex-wrap items-center justify-between gap-3">
         <Link
@@ -352,7 +352,7 @@ export function SendThankYouForm({ letter, template, mailMode }: Props) {
         </div>
 
         {/* Right: the saved letter, as it was generated */}
-        <div className="border-border-soft bg-surface-white min-w-0 self-start overflow-hidden rounded-lg border">
+        <div className="border-border-soft bg-surface-white min-w-0 self-start overflow-hidden rounded-lg border print:rounded-none print:border-0">
           <LetterPreview
             text={letter.letter_text}
             toolbarLeading={
