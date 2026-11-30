@@ -71,7 +71,7 @@ Failure modes the spec implies that no acceptance criterion names (each has its 
 
 - [ ] **Step 1: Write `2026-11-30-thank-you-letters.sql`.** Same header style and three numbered sections as `supabase/changes/2026-11-25-renewals.sql`; safe to run again (`DO $$ ... EXCEPTION WHEN duplicate_object`, `IF NOT EXISTS`, `DROP ... IF EXISTS` before each trigger and policy). Content is fixed by the spec's "Database" section:
   1. Enum, table, `idx_thank_you_letters_transaction_id`, the partial unique index `uq_thank_you_letters_one_open ON thank_you_letters (transaction_id) WHERE status = 'Generated'`, `trigger_update_thank_you_letters` (`update_updated_at_column()`), and `set_thank_you_letter_created_by()` plus its BEFORE INSERT trigger (copy of `set_renewal_created_by`).
-  2. `ALTER TABLE ... ENABLE ROW LEVEL SECURITY` and four policies: SELECT for `('Donor Care Officer','Division Head','System Administrator')`; INSERT for `('Donor Care Officer','System Administrator')` with `status = 'Generated' AND dispatched_at IS NULL`; UPDATE for the same two roles; no DELETE policy. All use `public.jwt_user_role()`.
+  2. `ALTER TABLE ... ENABLE ROW LEVEL SECURITY` and three policies: SELECT for `('Donor Care Officer','Division Head','System Administrator')`; INSERT for `('Donor Care Officer','System Administrator')` with `status = 'Generated' AND dispatched_at IS NULL`; UPDATE for the same two roles; no DELETE policy. All use `public.jwt_user_role()`.
   3. `generate_thank_you_letter(...)` as in spec steps 1 to 4: raise `'Transaction % was not found'`; raise `'Only transactions in Dispatch Preparation can get a thank-you letter'` unless the stage matches and `official_receipt_no NOT LIKE 'PENDING-%'`; `INSERT ... ON CONFLICT (transaction_id) WHERE status = 'Generated' DO UPDATE SET template_id, letter_date, signatory_name, signatory_title, letter_text, cleared_amount, delivery_preference` with `cleared_amount` read from `transactions.amount_collected`; `RETURNING * INTO saved`. `SET search_path = public`, runs as the caller, `REVOKE EXECUTE ... FROM PUBLIC, anon`, `GRANT EXECUTE ... TO authenticated`.
   End the file with the line `-- (Everything below is mirrored in supabase/schema.sql.)` placed right before section 1, as in the DTI0-32 file, so Step 2 can copy the body.
 
@@ -85,7 +85,7 @@ Failure modes the spec implies that no acceptance criterion names (each has its 
 
 - [ ] **Step 6: Commit** `git add supabase docs/01-schema.md src/types/database.ts` then `git commit -m "feat(donor-care): thank-you letters table and generate function (DTI0-28)"`.
 
-- [ ] **Step 7: Leon runs the SQL** in the Supabase SQL editor. Then verify read-only with `execute_sql`: the function exists (`select proname from pg_proc where proname = 'generate_thank_you_letter'` returns one row), four policies exist (`select policyname from pg_policies where tablename = 'thank_you_letters'`), and the index exists (`select indexname from pg_indexes where tablename = 'thank_you_letters'` lists `uq_thank_you_letters_one_open`). Expected: all present. Nothing else can be tested end to end until Task 7.
+- [ ] **Step 7: Leon runs the SQL** in the Supabase SQL editor. Then verify read-only with `execute_sql`: the function exists (`select proname from pg_proc where proname = 'generate_thank_you_letter'` returns one row), three policies exist (read, create, update; there is no delete policy) (`select policyname from pg_policies where tablename = 'thank_you_letters'`), and the index exists (`select indexname from pg_indexes where tablename = 'thank_you_letters'` lists `uq_thank_you_letters_one_open`). Expected: all present. Nothing else can be tested end to end until Task 7.
 
 ---
 
@@ -300,6 +300,19 @@ Failure modes the spec implies that no acceptance criterion names (each has its 
 - [ ] **Step 5: Final checks on this branch.** `npx eslint` on every file listed in File Structure (no errors), `npx tsc --noEmit`, `npm run build`, `git status` shows only the untracked `AGENTS.md`. Ask Leon whether to push the branch and open a PR (squash title `feat(donor-care): generate receipt letters (DTI0-28)`, Rupert reviews); do not push or touch Jira without his ok.
 
 ---
+
+## What changed while building (2026-11-30, all approved by Leon)
+
+- **Task 1:** there are three policies, not four (read, create, update; no delete by design). The schema mirror goes after the `send_renewal` GRANT, which now follows the `generate_renewal` one.
+- **Task 2:** the template leaves `{amount}` plain; `buildThankYouText` adds the bold, as the renewal template does. A test guards against four asterisks.
+- **Task 4:**
+  - The picker is a search dropdown like the renewal builder's `DonorSearchBar`, not a search box plus a list.
+  - There is no `key={tx.id}` remount. The form's choices default to values derived from the transaction and reset when the transaction changes, so hand edits are protected by the "Keep my edits / Replace my edits" question instead of being dropped silently. A saved letter's text counts as an edit when it differs from what would be generated.
+  - The checklist also has an Email row (warns when delivery is Email PDF and the donor has no valid address).
+  - `ChecklistRow` and `ReadOnlyField` are local copies, because `RenewalBuilder.tsx` does not export them and must not be edited.
+- **Task 5:** the full `npm run build` was run inside the app container (Node 22) at the end, not before Leon's browser check, because the host build would overwrite the Docker dev server's `.next` folder.
+- **Task 6:** the disabled button keeps the page's own "DR / OR no." tooltip wording; only the Finalized tooltip is new.
+- **Task 7:** the live tests use transactions 469 (no certificate), 484 (certificate), 476 (Division Head attempt), 1, 498 and 505. Cleanup: `delete from thank_you_letters where transaction_id in (469, 484);`. Transaction 521 holds a letter Leon saved by hand and was kept on purpose.
 
 ## Self-review
 
