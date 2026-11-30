@@ -166,9 +166,10 @@ export default function ReportsPageContent() {
     );
   };
 
-  // The two years can never be the same: picking the year the other dropdown holds
-  // swaps them (with two years, 2025 -> 2026 becomes 2026 -> 2025).
-  const pickYear = (which: "base" | "compare", option: DropdownOption) => {
+  const pickYearAction = (
+    which: "base" | "compare",
+    option: DropdownOption,
+  ) => {
     const previous = which === "base" ? baseYear : compareYear;
     const other = which === "base" ? compareYear : baseYear;
     const nextOther = other?.key === option.key ? previous : other;
@@ -182,7 +183,7 @@ export default function ReportsPageContent() {
     setApplyIsEnabled(hasFilterChanges());
   };
 
-  const applyFiltersAction = async () => {
+  const applyFiltersAction = () => {
     setIsApplyingFilters(true);
     setReportIsReady(false);
 
@@ -213,9 +214,9 @@ export default function ReportsPageContent() {
   };
 
   const resetFiltersAction = () => {
-    // Reset goes back to the default: latest year vs the year before, all sources
     const latestYear = report.compareYearOptions?.[0];
     const previousYear = report.baseYearOptions?.[1] ?? latestYear;
+
     setBaseYear(previousYear);
     setCompareYear(latestYear);
     setSourceOfFunds(undefined);
@@ -282,11 +283,11 @@ export default function ReportsPageContent() {
                 </label>
               )}
               <DropdownList
-                label="Select base year"
+                label="All years"
                 selectedKey={baseYear?.key}
+                // deselectOption={{ key: undefined, label: "All years" }}
                 options={report.baseYearOptions}
-                hideSelected
-                onChange={(option) => pickYear("base", option)}
+                onChange={(option) => pickYearAction("base", option)}
               />
             </div>
             <div>
@@ -300,11 +301,11 @@ export default function ReportsPageContent() {
                 </label>
               )}
               <DropdownList
-                label="Select compare year"
+                label="All years"
                 selectedKey={compareYear?.key}
+                // deselectOption={{ key: undefined, label: "All years" }}
                 options={report.compareYearOptions}
-                hideSelected
-                onChange={(option) => pickYear("compare", option)}
+                onChange={(option) => pickYearAction("compare", option)}
               />
             </div>
             <div>
@@ -320,8 +321,10 @@ export default function ReportsPageContent() {
               <DropdownList
                 label="All sources of funds"
                 selectedKey={sourceOfFunds?.key}
-                deselectOption={{ key: undefined, label: "All sources of funds" }}
-                deselectAsValue
+                deselectOption={{
+                  key: undefined,
+                  label: "All sources of funds",
+                }}
                 options={report.sourceOfFundsOptions}
                 width={14}
                 onChange={(option) => {

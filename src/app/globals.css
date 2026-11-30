@@ -177,6 +177,7 @@
     animation: modalContentFadeOut 0.18s ease-in forwards;
     pointer-events: none;
   }
+
   .popup-in {
     animation: popupFadeIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
     transform-origin: top left;
@@ -184,6 +185,16 @@
   .popup-out {
     animation: popupFadeOut 0.16s ease-in forwards;
     transform-origin: top left;
+    pointer-events: none;
+  }
+
+  .popup-in-tr {
+    animation: popupFadeIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    transform-origin: top right;
+  }
+  .popup-out-tr {
+    animation: popupFadeOut 0.16s ease-in forwards;
+    transform-origin: top right;
     pointer-events: none;
   }
 
@@ -260,8 +271,8 @@
   --accent-foreground: oklch(0.205 0 0);
   --accent: oklch(0.97 0 0);
   --background: oklch(1 0 0);
-  --bar-positive: #4ade80;
-  --bar-negative: #dc2626;
+  --bar-positive: #09a040;
+  --bar-negative: #a00909;
   --border-soft: #e3dfdf;
   --border-strong: #d1d5db;
   --border-warning: #fde68a;

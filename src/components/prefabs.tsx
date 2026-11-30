@@ -20,17 +20,10 @@ export function DropdownList({
   onChange,
   width = 12,
   height = 24,
-  deselectAsValue = false,
-  hideSelected = false,
 }: {
   label?: string | null | undefined;
   selectedKey?: string | null | undefined;
   deselectOption?: DropdownOption | null | undefined;
-  // Treat the deselect option as a real choice (e.g. "All campaigns"): it shows on the
-  // button in normal text instead of the grey placeholder, and is highlighted when chosen.
-  deselectAsValue?: boolean;
-  // Leave the current choice out of the open menu, so it only lists the alternatives.
-  hideSelected?: boolean;
   options?: DropdownOption[] | null | undefined;
   onChange?: (option: DropdownOption) => void | null | undefined;
   width?: number;
@@ -51,16 +44,21 @@ export function DropdownList({
       }
     };
 
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setIsOpen(false);
+    };
+
     document.addEventListener("mousedown", handlePointerDown);
-    return () => document.removeEventListener("mousedown", handlePointerDown);
+    window.addEventListener("keydown", handleKeyDown);
+
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown);
+      window.removeEventListener("keydown", handleKeyDown);
+    };
   }, [isOpen]);
 
   const selectedOption =
     options?.find((option) => option.key === selectedKey) ?? undefined;
-  const showsDeselect = !selectedOption && deselectAsValue && !!deselectOption;
-  const menuOptions = hideSelected
-    ? options?.filter((option) => option.key !== selectedOption?.key)
-    : options;
 
   return (
     <div ref={dropdownRef} className="relative flex">
@@ -74,13 +72,10 @@ export function DropdownList({
         }}
         className={cn(
           "border-dropdown-stroke bg-surface-white text-text-primary hover:bg-surface-soft-hover transition-color rounded-button flex h-9 cursor-pointer items-center justify-between border-[1px] px-3 text-left text-[0.8rem] duration-50",
-          !selectedOption && !showsDeselect && "text-text-muted",
+          !selectedOption && "text-text-muted",
         )}
       >
-        <p className="truncate">
-          {selectedOption?.label ??
-            (showsDeselect ? deselectOption?.label : label)}
-        </p>
+        <p className="truncate">{selectedOption?.label ?? label}</p>
         <ChevronDown
           className={cn(
             "text-text-secondary ml-5 h-4 w-4 shrink-0 duration-150",
@@ -88,7 +83,7 @@ export function DropdownList({
           )}
         />
       </button>
-      {isOpen && (menuOptions?.length ?? 0) > 0 && (
+      {isOpen && (options?.length ?? 0) > 0 && (
         <div
           style={{
             width: `${width}rem`,
@@ -110,14 +105,7 @@ export function DropdownList({
                       if (!isSelected) onChange?.(deselectOption);
                       setIsOpen(false);
                     }}
-                    className={cn(
-                      "first:rounded-t-dropdown last:rounded-b-dropdown flex h-7.5 w-full cursor-pointer items-center gap-2 px-3",
-                      !deselectAsValue
-                        ? "text-text-muted hover:bg-surface-soft-hover"
-                        : isSelected
-                          ? "bg-brand-100 text-brand-primary font-medium"
-                          : "text-text-primary hover:bg-surface-soft-hover",
-                    )}
+                    className="text-text-muted first:rounded-t-dropdown last:rounded-b-dropdown hover:bg-surface-soft-hover flex h-7.5 w-full cursor-pointer items-center gap-2 px-3"
                   >
                     <p className="text-[0.8rem] whitespace-nowrap">
                       {deselectOption.label}
@@ -125,7 +113,7 @@ export function DropdownList({
                   </div>
                 );
               })()}
-            {menuOptions?.map((option) => {
+            {options?.map((option) => {
               const isSelected = option.key === selectedOption?.key;
 
               return (
@@ -139,7 +127,7 @@ export function DropdownList({
                     "text-text-primary first:rounded-t-dropdown last:rounded-b-dropdown flex h-7.5 w-full cursor-pointer items-center gap-2 px-3",
                     isSelected
                       ? "bg-brand-100 text-brand-primary font-medium"
-                      : "hover:bg-surface-soft-hover transition-color duration-50",
+                      : "hover:bg-surface-soft-hover transition-colors duration-50",
                   )}
                 >
                   <p className="text-[0.8rem] whitespace-nowrap">

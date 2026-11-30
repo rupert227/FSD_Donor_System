@@ -23,7 +23,6 @@ import {
   Bell,
   Check,
   CheckCheck,
-  CheckCircle2,
   ChevronDown,
   Clock,
   Database,
@@ -78,7 +77,11 @@ type DayGroup = "Today" | "Yesterday" | "Earlier";
 const DAY_GROUPS: DayGroup[] = ["Today", "Yesterday", "Earlier"];
 
 function dayGroup(createdAt: string, now: Date): DayGroup {
-  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const startOfToday = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate(),
+  ).getTime();
   const t = new Date(createdAt).getTime();
   if (t >= startOfToday) return "Today";
   if (t >= startOfToday - 86_400_000) return "Yesterday";
@@ -91,7 +94,10 @@ function notificationTime(createdAt: string, now: Date): string {
   const minutes = Math.floor((now.getTime() - dt.getTime()) / 60_000);
   if (minutes < 1) return "Just now";
   if (minutes < 60) return `${minutes}m ago`;
-  const time = dt.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+  const time = dt.toLocaleTimeString("en-US", {
+    hour: "numeric",
+    minute: "2-digit",
+  });
   const group = dayGroup(createdAt, now);
   if (group === "Today") return time;
   if (group === "Yesterday") return `Yesterday ${time}`;
@@ -131,11 +137,7 @@ const moduleOptionsPlaceholder: ListOption = {
   icon: Menu,
 } as const;
 
-const UNITS = [
-  "Donor Conversion",
-  "Donor Retention",
-  "Donor Care",
-] as const;
+const UNITS = ["Donor Conversion", "Donor Retention", "Donor Care"] as const;
 
 type UnitName = (typeof UNITS)[number];
 
@@ -204,23 +206,23 @@ function NotificationCard({
         }
       }}
       className={cn(
-        "group relative flex items-start gap-2.5 sm:gap-3 rounded-xl px-3.5 py-3 xl:px-4 xl:py-3.5 transition cursor-pointer border bg-white border-[#f0eeee] hover:border-[#ded5d5] hover:bg-[#faf9f9]",
+        "group relative flex cursor-pointer items-start gap-2.5 rounded-xl border border-[#f0eeee] bg-white px-3.5 py-3 transition hover:border-[#ded5d5] hover:bg-[#faf9f9] sm:gap-3 xl:px-4 xl:py-3.5",
         !notif.read && "shadow-2xs",
       )}
     >
       {/* Sleek compact icon container: reduced size & calibrated grey-red hue */}
-      <div className="flex h-7 w-7 xl:h-7.5 xl:w-7.5 shrink-0 items-center justify-center rounded-md bg-[#ede7e7] border border-[#ded5d5] text-[#6e5856] shadow-2xs transition-colors group-hover:bg-[#e6dfdf] mt-0.5">
+      <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-[#ded5d5] bg-[#ede7e7] text-[#6e5856] shadow-2xs transition-colors group-hover:bg-[#e6dfdf] xl:h-7.5 xl:w-7.5">
         {getIcon()}
       </div>
 
-      <div className="flex-1 min-w-0 pr-3">
+      <div className="min-w-0 flex-1 pr-3">
         {/* Every card is exactly three lines: the title (one line), then the
             message (always two lines tall). Messages are one short sentence
             written to fit, so nothing important is cut. */}
         <div className="flex items-baseline justify-between gap-2">
           <h4
             className={cn(
-              "text-[12.5px] xl:text-[13.5px] leading-snug truncate",
+              "truncate text-[12.5px] leading-snug xl:text-[13.5px]",
               notif.read
                 ? "font-medium text-[#1b1c19]"
                 : "font-semibold text-[#1b1c19]",
@@ -228,13 +230,13 @@ function NotificationCard({
           >
             {notif.title}
           </h4>
-          <span className="text-[10px] xl:text-[11px] text-[#8a8484] shrink-0 font-normal whitespace-nowrap">
+          <span className="shrink-0 text-[10px] font-normal whitespace-nowrap text-[#8a8484] xl:text-[11px]">
             {notificationTime(notif.createdAt, now)}
           </span>
         </div>
 
         <p
-          className="text-[11.5px] xl:text-[12.5px] text-[#57423f] leading-snug mt-1 break-words line-clamp-2 min-h-[2lh]"
+          className="mt-1 line-clamp-2 min-h-[2lh] text-[11.5px] leading-snug break-words text-[#57423f] xl:text-[12.5px]"
           title={notif.message}
         >
           {notif.message}
@@ -265,11 +267,15 @@ export function Navbar({
   const moduleRef = useRef<HTMLDivElement>(null);
   const profileRef = useRef<HTMLDivElement>(null);
 
-  const [isModuleOpen, setIsModuleOpen] = useState(false);
-  const [isProfileOpen, setIsProfileOpen] = useState(false);
+  const [isModuleOpening, setIsModuleOpening] = useState(false);
+  const [isModuleVisible, setIsModuleVisible] = useState(false);
+  const [isProfileOpening, setIsProfileOpening] = useState(false);
+  const [isProfileVisible, setIsProfileVisible] = useState(false);
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
   const [isNotificationsExiting, setIsNotificationsExiting] = useState(false);
-  const [activeTab, setActiveTab] = useState<"All" | "Unread" | "Alerts">("All");
+  const [activeTab, setActiveTab] = useState<"All" | "Unread" | "Alerts">(
+    "All",
+  );
 
   const [openUnits, setOpenUnits] = useState<Record<UnitName, boolean>>({
     "Donor Conversion": true,
@@ -280,8 +286,6 @@ export function Navbar({
   const toggleUnit = (unit: UnitName) => {
     setOpenUnits((prev) => ({ ...prev, [unit]: !prev[unit] }));
   };
-
-
 
   // Cached in the browser, so the profile is ready on the first render after a refresh.
   const { details: userDetails } = useUserDetails();
@@ -400,12 +404,11 @@ export function Navbar({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [isNotificationsOpen, closeNotificationsPanel]);
 
-
-
   // Only the modules this role may open. Cosmetic: the proxy is what enforces it.
   const visibleModules = role
     ? moduleOptions.filter(
-        (option) => option.module && allowedModules(role).includes(option.module),
+        (option) =>
+          option.module && allowedModules(role).includes(option.module),
       )
     : [];
 
@@ -427,34 +430,66 @@ export function Navbar({
   const iconLabel = userProfile?.iconLabel ? userProfile.iconLabel : "?";
 
   useEffect(() => {
-    if (!isModuleOpen) return;
+    if (isModuleOpening) {
+      const handlePointerDown = (event: MouseEvent) => {
+        const target = event.target as Node;
 
-    const handlePointerDown = (event: MouseEvent) => {
-      const target = event.target as Node;
+        if (moduleRef.current && !moduleRef.current.contains(target))
+          setIsModuleOpening(false);
+      };
 
-      if (moduleRef.current && !moduleRef.current.contains(target))
-        setIsModuleOpen(false);
-    };
+      const handleKeyDown = (event: KeyboardEvent) => {
+        if (event.key === "Escape") setIsModuleOpening(false);
+      };
 
-    document.addEventListener("mousedown", handlePointerDown);
+      document.addEventListener("mousedown", handlePointerDown);
+      window.addEventListener("keydown", handleKeyDown);
 
-    return () => document.removeEventListener("mousedown", handlePointerDown);
-  }, [isModuleOpen]);
+      return () => {
+        document.removeEventListener("mousedown", handlePointerDown);
+        window.removeEventListener("keydown", handleKeyDown);
+      };
+    }
+
+    if (isModuleVisible) {
+      const timer = setTimeout(() => {
+        setIsModuleVisible(false);
+      }, 160);
+
+      return () => clearTimeout(timer);
+    }
+  }, [isModuleOpening, isModuleVisible]);
 
   useEffect(() => {
-    if (!isProfileOpen) return;
+    if (isProfileOpening) {
+      const handlePointerDown = (event: MouseEvent) => {
+        const target = event.target as Node;
 
-    const handlePointerDown = (event: MouseEvent) => {
-      const target = event.target as Node;
+        if (profileRef.current && !profileRef.current.contains(target))
+          setIsProfileOpening(false);
+      };
 
-      if (profileRef.current && !profileRef.current.contains(target))
-        setIsProfileOpen(false);
-    };
+      const handleKeyDown = (event: KeyboardEvent) => {
+        if (event.key === "Escape") setIsProfileOpening(false);
+      };
 
-    document.addEventListener("mousedown", handlePointerDown);
+      document.addEventListener("mousedown", handlePointerDown);
+      window.addEventListener("keydown", handleKeyDown);
 
-    return () => document.removeEventListener("mousedown", handlePointerDown);
-  }, [isProfileOpen]);
+      return () => {
+        document.removeEventListener("mousedown", handlePointerDown);
+        window.removeEventListener("keydown", handleKeyDown);
+      };
+    }
+
+    if (isProfileVisible) {
+      const timer = setTimeout(() => {
+        setIsProfileVisible(false);
+      }, 160);
+
+      return () => clearTimeout(timer);
+    }
+  }, [isProfileOpening, isProfileVisible]);
 
   return (
     <header className="bg-surface-white">
@@ -478,10 +513,10 @@ export function Navbar({
             />
           </div>
           <div className="flex flex-col justify-center leading-tight">
-            <p className="text-[85%] xl:text-[87.5%] font-semibold text-text-primary whitespace-nowrap leading-[1.25]">
+            <p className="text-text-primary text-[85%] leading-[1.25] font-semibold whitespace-nowrap xl:text-[87.5%]">
               Caritas Manila
             </p>
-            <p className="text-[72%] xl:text-[75%] font-normal text-text-secondary whitespace-nowrap leading-[1.25]">
+            <p className="text-text-secondary text-[72%] leading-[1.25] font-normal whitespace-nowrap xl:text-[75%]">
               FSD Donor System
             </p>
           </div>
@@ -494,7 +529,6 @@ export function Navbar({
                 closeNotificationsPanel();
               } else {
                 setIsNotificationsOpen(true);
-                setIsProfileOpen(false);
                 loadNotifications();
               }
             }}
@@ -518,8 +552,12 @@ export function Navbar({
             <button
               type="button"
               onClick={() => {
-                setIsProfileOpen((open) => !open);
-                setIsNotificationsOpen(false);
+                if (isProfileOpening) {
+                  setIsProfileOpening(false);
+                } else {
+                  setIsProfileOpening(true);
+                  setIsProfileVisible(true);
+                }
               }}
               className="hover:bg-surface-soft-hover flex cursor-pointer items-center self-center rounded-[6px] px-2 py-1.5"
             >
@@ -537,12 +575,17 @@ export function Navbar({
               <ChevronDown
                 className={cn(
                   "text-text-secondary ml-5 h-4 w-4 shrink-0 duration-150",
-                  isProfileOpen && "rotate-180",
+                  isProfileOpening && "rotate-180",
                 )}
               />
             </button>
-            {isProfileOpen && (
-              <div className="scrollbar-primary bg-surface-white overflow-0 border-border-soft absolute top-[calc(100%+1px)] right-0 z-20 max-h-100 w-64 overflow-hidden rounded-[6px] border shadow-lg">
+            {isProfileVisible && (
+              <div
+                className={cn(
+                  "scrollbar-primary bg-surface-white overflow-0 border-border-soft absolute top-[calc(100%+1px)] right-0 z-20 max-h-100 w-64 overflow-hidden rounded-[6px] border shadow-lg",
+                  isProfileOpening ? "popup-in-tr" : "popup-out-tr",
+                )}
+              >
                 {profileOptions.map((option) => {
                   const Icon = option.icon ?? Dot;
 
@@ -550,7 +593,7 @@ export function Navbar({
                     <div
                       key={option.label}
                       onClick={() => {
-                        setIsProfileOpen(false);
+                        setIsProfileOpening(false);
                         option.action?.();
                       }}
                       className={cn(
@@ -567,7 +610,7 @@ export function Navbar({
                     {displayName}
                   </p>
                   {userProfile.email && (
-                    <p className="text-text-muted text-[0.75rem] break-all pb-1">
+                    <p className="text-text-muted pb-1 text-[0.75rem] break-all">
                       {userProfile.email}
                     </p>
                   )}
@@ -587,20 +630,32 @@ export function Navbar({
         >
           <button
             type="button"
-            onClick={() => setIsModuleOpen((open) => !open)}
-            className="hover:bg-surface-soft-hover text-text-primary flex max-w-60 cursor-pointer items-center gap-2 rounded-[6px] bg-transparent px-2 py-1 font-semibold text-[80%] xl:text-[84%] 2xl:text-[87.5%]"
+            onClick={() => {
+              if (isModuleOpening) {
+                setIsModuleOpening(false);
+              } else {
+                setIsModuleOpening(true);
+                setIsModuleVisible(true);
+              }
+            }}
+            className="hover:bg-surface-soft-hover text-text-primary flex max-w-60 cursor-pointer items-center gap-2 rounded-[6px] bg-transparent px-2 py-1 text-[80%] font-semibold xl:text-[84%] 2xl:text-[87.5%]"
           >
             <SelectedModuleIcon className="text-brand-primary h-4 w-4 shrink-0" />
             <p className="truncate">{selectedModule.label}</p>
             <ChevronDown
               className={cn(
                 "text-text-secondary h-3.5 w-3.5 shrink-0 duration-150",
-                isModuleOpen && "rotate-180",
+                isModuleOpening && "rotate-180",
               )}
             />
           </button>
-          {isModuleOpen && (
-            <div className="scrollbar-primary bg-surface-white border-border-soft absolute top-[calc(100%+1px)] left-0 z-20 max-h-100 max-w-75 overflow-auto rounded-[6px] border shadow-lg text-[80%] xl:text-[84%] 2xl:text-[87.5%]">
+          {isModuleVisible && (
+            <div
+              className={cn(
+                "scrollbar-primary bg-surface-white border-border-soft absolute top-[calc(100%+1px)] left-0 z-20 max-h-100 max-w-75 overflow-auto rounded-[6px] border text-[80%] shadow-lg xl:text-[84%] 2xl:text-[87.5%]",
+                isModuleOpening ? "popup-in" : "popup-out",
+              )}
+            >
               <div className="w-max">
                 {visibleModules.map((option) => {
                   const Icon = option.icon ?? Dot;
@@ -610,7 +665,7 @@ export function Navbar({
                     <Link
                       key={option.label}
                       href={option.href ?? "#"}
-                      onClick={() => setIsModuleOpen(false)}
+                      onClick={() => setIsModuleOpening(false)}
                     >
                       <div
                         className={cn(
@@ -621,7 +676,9 @@ export function Navbar({
                         )}
                       >
                         <Icon className="h-4 w-4 shrink-0" />
-                        <p className="whitespace-nowrap font-medium">{option.label}</p>
+                        <p className="font-medium whitespace-nowrap">
+                          {option.label}
+                        </p>
                         {isSelected && (
                           <Check className="text-brand-primary ml-auto h-4 w-4 shrink-0" />
                         )}
@@ -643,7 +700,7 @@ export function Navbar({
                   key={tab.label}
                   href={tab.href}
                   className={cn(
-                    "relative flex max-w-[18.75rem] cursor-pointer rounded-[6px] px-3 py-1 font-medium text-[80%] xl:text-[84%] 2xl:text-[87.5%]",
+                    "relative flex max-w-[18.75rem] cursor-pointer rounded-[6px] px-3 py-1 text-[80%] font-medium xl:text-[84%] 2xl:text-[87.5%]",
                     isActiveTab
                       ? "text-brand-primary font-semibold"
                       : "text-text-primary hover:bg-surface-soft-hover",
@@ -669,7 +726,7 @@ export function Navbar({
               "fixed inset-0 bg-black/40 backdrop-blur-xs transition-opacity duration-240",
               isNotificationsExiting
                 ? "opacity-0"
-                : "opacity-100 animate-in fade-in duration-200",
+                : "animate-in fade-in opacity-100 duration-200",
             )}
             onClick={closeNotificationsPanel}
           />
@@ -677,43 +734,43 @@ export function Navbar({
           {/* Right Slide-over Panel (25% screen width, protected min-width on narrow screens) */}
           <div
             className={cn(
-              "fixed inset-y-0 right-0 z-50 flex flex-col bg-white border-l border-[#e3dfdf] shadow-2xl transition-transform duration-240 ease-out",
-              "w-[25vw] min-w-[320px] sm:min-w-[340px] max-w-full",
+              "fixed inset-y-0 right-0 z-50 flex flex-col border-l border-[#e3dfdf] bg-white shadow-2xl transition-transform duration-240 ease-out",
+              "w-[25vw] max-w-full min-w-[320px] sm:min-w-[340px]",
               isNotificationsExiting
                 ? "translate-x-full"
-                : "translate-x-0 animate-in slide-in-from-right duration-240",
+                : "animate-in slide-in-from-right translate-x-0 duration-240",
             )}
             style={{ fontFamily: "var(--font-poppins), sans-serif" }}
             onClick={(e) => e.stopPropagation()}
           >
             {/* Header */}
-            <div className="flex h-[56px] xl:h-[62px] items-center border-b border-[#e3dfdf] px-4 sm:px-5 xl:px-6 bg-white shrink-0">
-              <div className="flex items-center gap-2.5 min-w-0">
+            <div className="flex h-[56px] shrink-0 items-center border-b border-[#e3dfdf] bg-white px-4 sm:px-5 xl:h-[62px] xl:px-6">
+              <div className="flex min-w-0 items-center gap-2.5">
                 <button
                   type="button"
                   onClick={closeNotificationsPanel}
-                  className="flex h-7 w-7 xl:h-8 xl:w-8 items-center justify-center rounded-md text-[#5c5757] hover:bg-[#f0eeee] hover:text-[#1c1a1a] transition cursor-pointer shrink-0"
+                  className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-[#5c5757] transition hover:bg-[#f0eeee] hover:text-[#1c1a1a] xl:h-8 xl:w-8"
                   aria-label="Close notifications panel"
                 >
                   <ArrowRight className="h-4 w-4 xl:h-4.5 xl:w-4.5" />
                 </button>
-                <h2 className="text-[15px] xl:text-[17px] font-bold text-[#1b1c19] truncate">
+                <h2 className="truncate text-[15px] font-bold text-[#1b1c19] xl:text-[17px]">
                   Notifications
                 </h2>
               </div>
             </div>
 
             {/* Filter Tabs */}
-            <div className="flex h-[42px] xl:h-[46px] items-center justify-between border-b border-[#e3dfdf] px-4 sm:px-5 xl:px-6 bg-white shrink-0 gap-2">
-              <div className="flex items-center gap-3.5 sm:gap-4.5 shrink-0">
+            <div className="flex h-[42px] shrink-0 items-center justify-between gap-2 border-b border-[#e3dfdf] bg-white px-4 sm:px-5 xl:h-[46px] xl:px-6">
+              <div className="flex shrink-0 items-center gap-3.5 sm:gap-4.5">
                 {(["All", "Unread", "Alerts"] as const).map((tab) => {
                   const isActive = activeTab === tab;
                   const count =
                     tab === "All"
                       ? notifications.length
                       : tab === "Unread"
-                      ? unreadCount
-                      : notifications.filter((n) => n.isAlert).length;
+                        ? unreadCount
+                        : notifications.filter((n) => n.isAlert).length;
 
                   return (
                     <button
@@ -721,18 +778,18 @@ export function Navbar({
                       type="button"
                       onClick={() => setActiveTab(tab)}
                       className={cn(
-                        "relative flex items-center gap-1.5 py-2 text-[12px] xl:text-[13px] transition-colors cursor-pointer whitespace-nowrap",
+                        "relative flex cursor-pointer items-center gap-1.5 py-2 text-[12px] whitespace-nowrap transition-colors xl:text-[13px]",
                         isActive
-                          ? "text-[#6b0f0f] font-semibold border-b-2 border-[#6b0f0f]"
-                          : "text-[#5f5e5e] hover:text-[#1b1c19] border-b-2 border-transparent",
+                          ? "border-b-2 border-[#6b0f0f] font-semibold text-[#6b0f0f]"
+                          : "border-b-2 border-transparent text-[#5f5e5e] hover:text-[#1b1c19]",
                       )}
                     >
                       <span>{tab}</span>
                       <span
                         className={cn(
-                          "rounded-full px-1.5 py-0.2 text-[9.5px] xl:text-[10px]",
+                          "py-0.2 rounded-full px-1.5 text-[9.5px] xl:text-[10px]",
                           isActive
-                            ? "bg-[#ede7e7] text-[#6e5856] font-semibold"
+                            ? "bg-[#ede7e7] font-semibold text-[#6e5856]"
                             : "bg-[#f0eeee] text-[#5c5757]",
                         )}
                       >
@@ -747,7 +804,7 @@ export function Navbar({
                 <button
                   type="button"
                   onClick={markAllAsRead}
-                  className="flex items-center gap-1 text-[11px] xl:text-[12px] font-medium text-[#6b0f0f] hover:text-[#520b0b] transition cursor-pointer whitespace-nowrap shrink-0"
+                  className="flex shrink-0 cursor-pointer items-center gap-1 text-[11px] font-medium whitespace-nowrap text-[#6b0f0f] transition hover:text-[#520b0b] xl:text-[12px]"
                 >
                   <CheckCheck className="h-3.5 w-3.5" />
                   <span>Mark all read</span>
@@ -756,16 +813,16 @@ export function Navbar({
             </div>
 
             {/* Scrollable Notifications List */}
-            <div className="flex-1 overflow-y-auto px-4 sm:px-5 xl:px-6 py-4 space-y-3.5">
+            <div className="flex-1 space-y-3.5 overflow-y-auto px-4 py-4 sm:px-5 xl:px-6">
               {filteredNotifications.length === 0 ? (
                 <div className="flex flex-col items-center justify-center py-14 text-center text-[#5c5757]">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#ede7e7] text-[#6e5856] mb-2.5">
+                  <div className="mb-2.5 flex h-10 w-10 items-center justify-center rounded-full bg-[#ede7e7] text-[#6e5856]">
                     <Bell className="h-4 w-4" />
                   </div>
-                  <p className="text-[13px] xl:text-[14px] font-medium text-[#1b1c19]">
+                  <p className="text-[13px] font-medium text-[#1b1c19] xl:text-[14px]">
                     No notifications
                   </p>
-                  <p className="text-[11px] xl:text-[12px] text-[#5c5757] mt-0.5">
+                  <p className="mt-0.5 text-[11px] text-[#5c5757] xl:text-[12px]">
                     {activeTab === "Unread"
                       ? "You've read all your notifications."
                       : activeTab === "Alerts"
@@ -790,32 +847,33 @@ export function Navbar({
                         key={unit}
                         className={cn(
                           "transition-all",
-                          index < UNITS.length - 1 && "border-b border-[#f0eeee] pb-4",
+                          index < UNITS.length - 1 &&
+                            "border-b border-[#f0eeee] pb-4",
                         )}
                       >
                         {/* Plain text header with dropdown icon */}
                         <button
                           type="button"
                           onClick={() => toggleUnit(unit)}
-                          className="group flex w-full items-center justify-between py-1 text-left cursor-pointer transition select-none"
+                          className="group flex w-full cursor-pointer items-center justify-between py-1 text-left transition select-none"
                         >
-                          <div className="flex items-center gap-2 min-w-0">
-                            <span className="text-[13.5px] xl:text-[14.5px] font-bold text-[#1b1c19] tracking-tight group-hover:text-[#6b0f0f] transition-colors truncate">
+                          <div className="flex min-w-0 items-center gap-2">
+                            <span className="truncate text-[13.5px] font-bold tracking-tight text-[#1b1c19] transition-colors group-hover:text-[#6b0f0f] xl:text-[14.5px]">
                               {unit}
                             </span>
                             <ChevronDown
                               className={cn(
-                                "h-4 w-4 text-[#5c5757] transition-transform duration-200 shrink-0 group-hover:text-[#6b0f0f]",
+                                "h-4 w-4 shrink-0 text-[#5c5757] transition-transform duration-200 group-hover:text-[#6b0f0f]",
                                 !isOpen && "-rotate-90",
                               )}
                             />
                           </div>
 
-                          <div className="flex items-center gap-1.5 shrink-0 ml-2">
+                          <div className="ml-2 flex shrink-0 items-center gap-1.5">
                             {unitUnreadCount > 0 && (
                               <span className="h-1.5 w-1.5 rounded-full bg-[#6b0f0f]" />
                             )}
-                            <span className="text-[11px] xl:text-[12px] text-[#8a8484] font-normal">
+                            <span className="text-[11px] font-normal text-[#8a8484] xl:text-[12px]">
                               ({unitNotifs.length})
                             </span>
                           </div>
@@ -823,7 +881,7 @@ export function Navbar({
 
                         {/* Unenclosed direct card list */}
                         {isOpen && (
-                          <div className="pt-2.5 space-y-3">
+                          <div className="space-y-3 pt-2.5">
                             {unitNotifs.length === 0 ? (
                               <p className="py-1 text-[11.5px] text-[#8a8484] italic">
                                 No notifications in this unit.
@@ -831,7 +889,7 @@ export function Navbar({
                             ) : (
                               byDay(unitNotifs).map((group) => (
                                 <div key={group.label}>
-                                  <h4 className="text-[9.5px] xl:text-[10px] font-bold tracking-wider text-[#8a8484] uppercase mb-1.5">
+                                  <h4 className="mb-1.5 text-[9.5px] font-bold tracking-wider text-[#8a8484] uppercase xl:text-[10px]">
                                     {group.label}
                                   </h4>
                                   <div className="space-y-2">
@@ -857,7 +915,7 @@ export function Navbar({
                 /* REGULAR UNIT OFFICER FEED (Single Unit Timeline) */
                 byDay(filteredNotifications).map((group) => (
                   <div key={group.label}>
-                    <h3 className="text-[10px] xl:text-[11px] font-bold tracking-wider text-[#57423f] uppercase mb-2">
+                    <h3 className="mb-2 text-[10px] font-bold tracking-wider text-[#57423f] uppercase xl:text-[11px]">
                       {group.label}
                     </h3>
                     <div className="space-y-2">

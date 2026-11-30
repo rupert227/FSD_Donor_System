@@ -48,9 +48,11 @@ export async function GET(request: Request) {
     const donorType = searchParams.get("donorType") ?? undefined;
     const targetCampaign = searchParams.get("targetCampaign") ?? undefined;
 
+    /*
     console.log(
       `[GET] Lead pipeline report filters: ${year}, ${donorType}, ${targetCampaign}`,
     );
+    */
 
     const supabase = await createClient();
 

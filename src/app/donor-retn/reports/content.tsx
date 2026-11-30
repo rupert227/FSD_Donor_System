@@ -92,6 +92,10 @@ export default function ReportsPageContent() {
 
   const report = reportContent ?? Retention.emptyReport;
 
+  // DEMO PURPOSES //
+  report.yearOptions = report.yearOptions?.slice(0, 2);
+  // DEMO PURPOSES //
+
   const summaryRows = generateSummaryRows(report);
 
   useEffect(() => {
@@ -164,7 +168,7 @@ export default function ReportsPageContent() {
     );
   };
 
-  const applyFiltersAction = async () => {
+  const applyFiltersAction = () => {
     setIsApplyingFilters(true);
     setReportIsReady(false);
 
@@ -196,13 +200,11 @@ export default function ReportsPageContent() {
   };
 
   const resetFiltersAction = () => {
-    // Reset goes back to the default: the latest year, everything else "All"
-    const latestYear = report.yearOptions?.[0];
-    setYear(latestYear);
+    setYear(undefined);
     setTargetCampaign(undefined);
     setEngagementStatus(undefined);
 
-    selectedFilters.current.year = latestYear?.key;
+    selectedFilters.current.year = undefined;
     selectedFilters.current.targetCampaign = undefined;
     selectedFilters.current.engagementStatus = undefined;
 
@@ -263,8 +265,9 @@ export default function ReportsPageContent() {
                 </label>
               )}
               <DropdownList
-                label="Select year"
+                label="All years"
                 selectedKey={year?.key}
+                deselectOption={{ key: undefined, label: "All years" }}
                 options={report.yearOptions}
                 onChange={(option) => {
                   selectedFilters.current.year = option.key;
@@ -284,10 +287,12 @@ export default function ReportsPageContent() {
                 </label>
               )}
               <DropdownList
-                label="All campaigns"
+                label="All target campaigns"
                 selectedKey={targetCampaign?.key}
-                deselectOption={{ key: undefined, label: "All campaigns" }}
-                deselectAsValue
+                deselectOption={{
+                  key: undefined,
+                  label: "All target campaigns",
+                }}
                 options={report.targetCampaignOptions}
                 width={14}
                 onChange={(option) => {
@@ -308,10 +313,12 @@ export default function ReportsPageContent() {
                 </label>
               )}
               <DropdownList
-                label="All statuses"
+                label="All engagement statuses"
                 selectedKey={engagementStatus?.key}
-                deselectOption={{ key: undefined, label: "All statuses" }}
-                deselectAsValue
+                deselectOption={{
+                  key: undefined,
+                  label: "All engagement statuses",
+                }}
                 options={report.engagementStatusOptions}
                 width={14}
                 onChange={(option) => {

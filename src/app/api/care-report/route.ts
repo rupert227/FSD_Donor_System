@@ -42,9 +42,11 @@ export async function GET(request: Request) {
     const compareYear = searchParams.get("compareYear") ?? undefined;
     const sourceOfFunds = searchParams.get("sourceOfFunds") ?? undefined;
 
+    /*
     console.log(
       `[GET] Care report filters: ${baseYear}, ${compareYear}, ${sourceOfFunds}`,
     );
+    */
 
     const supabase = await createClient();
 
