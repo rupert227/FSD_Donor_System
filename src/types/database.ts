@@ -99,6 +99,8 @@ export type ProposalStatusEnum = 'Generated' | 'Sent'
 
 export type RenewalStatusEnum = 'Generated' | 'Sent'
 
+export type ThankYouLetterStatusEnum = 'Generated' | 'Sent'
+
 // 1. lead_prospects
 export interface LeadProspect {
   id: number
@@ -236,6 +238,26 @@ export interface Renewal {
   email_body: string | null
   created_by: number | null
   file_path: string | null
+  created_at: string
+  updated_at: string
+}
+
+// 6c. thank_you_letters
+export interface ThankYouLetter {
+  id: number
+  transaction_id: number
+  template_id: string
+  letter_date: string
+  signatory_name: string
+  signatory_title: string | null
+  letter_text: string
+  cleared_amount: number | null
+  status: ThankYouLetterStatusEnum
+  delivery_preference: DeliveryPreferenceEnum
+  dispatched_at: string | null
+  email_subject: string | null
+  email_body: string | null
+  created_by: number | null
   created_at: string
   updated_at: string
 }
