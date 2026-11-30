@@ -5,8 +5,8 @@ import { buildSalutation, formatLetterDate, formatPeso, letterFileName, roleTitl
 
 // Same format as the renewal template: a list of paragraphs. {amount}, {campaign},
 // {organization}, {or_no}, {specialist}, {specialist_title} and {specialist_email} are filled in
-// from the transaction. {cleared_clause}, {attach} and {cod_sentence} are whole phrases that can
-// be empty or change with the delivery choice (see buildThankYouText). **text** is bold, and
+// from the transaction. {cleared_clause}, {receipt_line} and {cod_sentence} are whole phrases that
+// can be empty or change with the delivery choice (see buildThankYouText). **text** is bold, and
 // [text in brackets] is a prompt for the officer.
 export const thankYouTemplates: ProposalTemplate[] = [
   {
@@ -15,7 +15,7 @@ export const thankYouTemplates: ProposalTemplate[] = [
     paragraphs: [
       "Greetings of Peace and Compassion from Caritas Manila!",
       "On behalf of the communities we serve, thank you for your generous gift of {amount} to **{campaign}**{cleared_clause}. Because of partners like **{organization}**, families in need continue to receive relief, care and hope.",
-      "{attach} is our Official Receipt (OR) No. **{or_no}** acknowledging your donation.{cod_sentence}",
+      "{receipt_line}{cod_sentence}",
       "For questions, please contact {specialist}, {specialist_title}, at (02) 8562-0020 or +63 917 800 2274, or via email at {specialist_email}.",
       "Thank you for walking with us in serving the least among us.",
       "“Whatever you did for one of the least of these brothers and sisters of mine, you did for me.” — Matthew 25:40",
@@ -61,7 +61,8 @@ export function buildThankYouText(
   const officerTitle =
     officer?.job_title || (officer?.user_role ? roleTitles[officer.user_role] : undefined);
 
-  // Email goes out as an attached PDF; post and hand delivery are enclosed with the letter.
+  // Only this letter is attached to the email, so the email wording acknowledges the receipt and
+  // certificate without claiming they are attached. Post and hand delivery enclose them.
   const byEmail = delivery === "Email PDF (Softcopy)";
   const clearedOn = tx.deposit_clearance_date ? formatLetterDate(tx.deposit_clearance_date) : "";
   const codIssued = tx.cod?.issuance_date ? formatLetterDate(tx.cod.issuance_date) : "";
@@ -71,11 +72,15 @@ export function buildThankYouText(
     campaign: tx.campaign_name,
     amount: `**${formatPeso(tx.amount_collected)}**`,
     cleared_clause: clearedOn ? `, received and cleared on ${clearedOn}` : "",
-    attach: byEmail ? "Attached" : "Enclosed",
     or_no: tx.official_receipt_no,
+    receipt_line: byEmail
+      ? `This letter acknowledges our Official Receipt (OR) No. **${tx.official_receipt_no}** for your donation.`
+      : `Enclosed is our Official Receipt (OR) No. **${tx.official_receipt_no}** acknowledging your donation.`,
     // No certificate: the sentence is left out completely, so there are no blank COD fields.
     cod_sentence: tx.cod
-      ? ` We also ${byEmail ? "attach" : "enclose"} Certificate of Donation No. **${tx.cod.certificate_no}**${codIssued ? `, issued on ${codIssued}` : ""}.`
+      ? byEmail
+        ? ` Your Certificate of Donation No. **${tx.cod.certificate_no}**${codIssued ? `, issued on ${codIssued},` : ""} is on file with us for BIR tax-deduction purposes. We will gladly send a copy on request.`
+        : ` We also enclose Certificate of Donation No. **${tx.cod.certificate_no}**${codIssued ? `, issued on ${codIssued}` : ""}.`
       : "",
     specialist: officer?.full_name || "[specialist name]",
     specialist_title: officerTitle ? `**${officerTitle}**` : "[specialist title]",
