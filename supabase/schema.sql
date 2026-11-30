@@ -149,6 +149,12 @@ DO $$ BEGIN
 EXCEPTION WHEN duplicate_object THEN null;
 END $$;
 
+-- Renewal Letter Status
+DO $$ BEGIN
+  CREATE TYPE renewal_status_enum AS ENUM ('Generated', 'Sent');
+EXCEPTION WHEN duplicate_object THEN null;
+END $$;
+
 -- ==============================================================================
 -- 2. HELPER FUNCTIONS
 -- ==============================================================================
@@ -286,6 +292,28 @@ CREATE TABLE IF NOT EXISTS proposals (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- 3.6b renewals (Generated renewal letters for donors, final text and dispatch details)
+CREATE TABLE IF NOT EXISTS renewals (
+  id BIGSERIAL PRIMARY KEY,
+  donor_id BIGINT NOT NULL REFERENCES donor_profiles(id) ON DELETE RESTRICT,
+  template_id VARCHAR(50) NOT NULL,
+  letter_date DATE NOT NULL,
+  signatory_name VARCHAR(100) NOT NULL,
+  signatory_title VARCHAR(100),
+  letter_text TEXT NOT NULL,
+  -- The amount shown in the letter (starts as the donor's latest pledge; the officer may edit it).
+  renewal_amount DECIMAL(14,2),
+  status renewal_status_enum NOT NULL DEFAULT 'Generated',
+  delivery_preference delivery_preference_enum,
+  dispatched_at TIMESTAMPTZ,
+  email_subject VARCHAR(200),
+  email_body TEXT,
+  created_by BIGINT REFERENCES user_accounts(id) ON DELETE SET NULL,
+  file_path TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 -- 3.7 officer_profiles (Staff details used in letters; separate from sign-in credentials)
 CREATE TABLE IF NOT EXISTS officer_profiles (
   id BIGSERIAL PRIMARY KEY,
@@ -364,6 +392,7 @@ CREATE INDEX IF NOT EXISTS idx_cod_transaction_id ON certificate_of_donation(tra
 CREATE INDEX IF NOT EXISTS idx_cod_donor_id ON certificate_of_donation(donor_id);
 CREATE INDEX IF NOT EXISTS idx_user_accounts_email ON user_accounts(email_address);
 CREATE INDEX IF NOT EXISTS idx_proposals_prospect_id ON proposals(prospect_id);
+CREATE INDEX IF NOT EXISTS idx_renewals_donor_id ON renewals(donor_id);
 CREATE INDEX IF NOT EXISTS idx_lead_prospects_assigned_officer_id ON lead_prospects(assigned_officer_id);
 CREATE INDEX IF NOT EXISTS idx_donor_profiles_converted_from ON donor_profiles(converted_from_lead_id);
 CREATE INDEX IF NOT EXISTS idx_lead_outreach_prospect_id ON lead_outreach_activities(prospect_id);
@@ -408,6 +437,11 @@ CREATE TRIGGER trigger_update_proposals
   BEFORE UPDATE ON proposals
   FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
 
+DROP TRIGGER IF EXISTS trigger_update_renewals ON renewals;
+CREATE TRIGGER trigger_update_renewals
+  BEFORE UPDATE ON renewals
+  FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+
 DROP TRIGGER IF EXISTS trigger_update_officer_profiles ON officer_profiles;
 CREATE TRIGGER trigger_update_officer_profiles
   BEFORE UPDATE ON officer_profiles
@@ -433,6 +467,7 @@ ALTER TABLE transactions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE certificate_of_donation ENABLE ROW LEVEL SECURITY;
 ALTER TABLE user_accounts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE proposals ENABLE ROW LEVEL SECURITY;
+ALTER TABLE renewals ENABLE ROW LEVEL SECURITY;
 ALTER TABLE officer_profiles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE lead_outreach_activities ENABLE ROW LEVEL SECURITY;
 ALTER TABLE notifications ENABLE ROW LEVEL SECURITY;
@@ -554,6 +589,116 @@ $$;
 
 REVOKE EXECUTE ON FUNCTION public.send_proposal(BIGINT, delivery_preference_enum, TEXT, TEXT) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.send_proposal(BIGINT, delivery_preference_enum, TEXT, TEXT) TO authenticated;
+
+-- renewals: only the Retention module's roles (same pattern as proposals above).
+-- created_by is set by the database from the signed-in user.
+CREATE OR REPLACE FUNCTION public.set_renewal_created_by()
+RETURNS TRIGGER LANGUAGE plpgsql SET search_path = public
+AS $$
+BEGIN
+  IF auth.uid() IS NOT NULL THEN
+    NEW.created_by := (SELECT id FROM user_accounts WHERE auth_user_id = auth.uid());
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trigger_set_renewal_created_by ON renewals;
+CREATE TRIGGER trigger_set_renewal_created_by
+  BEFORE INSERT ON renewals
+  FOR EACH ROW EXECUTE FUNCTION public.set_renewal_created_by();
+
+-- renewals: every signed-in role can read; Retention Officer, Donor Care Officer and System Administrator can write (matches canWrite in src/lib/access.ts).
+DROP POLICY IF EXISTS "Signed-in roles can read renewals" ON renewals;
+DROP POLICY IF EXISTS "Retention writers can create renewals" ON renewals;
+DROP POLICY IF EXISTS "Retention writers can update renewals" ON renewals;
+
+CREATE POLICY "Signed-in roles can read renewals"
+  ON renewals FOR SELECT TO authenticated
+  USING (true);
+
+-- A new renewal always starts as Generated; it becomes Sent only through the send function (DTI0-32).
+CREATE POLICY "Retention writers can create renewals"
+  ON renewals FOR INSERT TO authenticated
+  WITH CHECK (
+    public.jwt_user_role() IN ('Retention Officer', 'Donor Care Officer', 'System Administrator')
+    AND status = 'Generated'
+    AND dispatched_at IS NULL
+  );
+
+CREATE POLICY "Retention writers can update renewals"
+  ON renewals FOR UPDATE TO authenticated
+  USING (public.jwt_user_role() IN ('Retention Officer', 'Donor Care Officer', 'System Administrator'))
+  WITH CHECK (public.jwt_user_role() IN ('Retention Officer', 'Donor Care Officer', 'System Administrator'));
+-- No DELETE policy on purpose: saved letters are records and cannot be deleted from the app.
+
+-- Generate: save the renewal letter, move the donor forward to 'Renewal Started' and add a
+-- history line, all in ONE transaction. Runs as the caller, so the policies above decide who may use it.
+CREATE OR REPLACE FUNCTION public.generate_renewal(
+  p_donor_id BIGINT,
+  p_template_id TEXT,
+  p_letter_date DATE,
+  p_signatory_name TEXT,
+  p_signatory_title TEXT,
+  p_letter_text TEXT,
+  p_renewal_amount NUMERIC DEFAULT NULL
+)
+RETURNS renewals
+LANGUAGE plpgsql
+SET search_path = public
+AS $$
+DECLARE
+  saved renewals;
+  new_status engagement_status_enum;
+  actor_id BIGINT;
+  actor_name TEXT;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM donor_profiles WHERE id = p_donor_id) THEN
+    RAISE EXCEPTION 'Donor % was not found', p_donor_id;
+  END IF;
+
+  INSERT INTO renewals (
+    donor_id, template_id, letter_date, signatory_name, signatory_title,
+    letter_text, renewal_amount
+  )
+  VALUES (
+    p_donor_id, p_template_id, p_letter_date, p_signatory_name, p_signatory_title,
+    p_letter_text, p_renewal_amount
+  )
+  RETURNING * INTO saved;
+
+  -- Only move forward: Renewal Started and Recommitted donors stay where they are.
+  UPDATE donor_profiles
+  SET engagement_status = 'Renewal Started'
+  WHERE id = p_donor_id
+    AND engagement_status IN ('Uncontacted', 'Followed-up', 'Lapsed Donor');
+
+  SELECT engagement_status INTO new_status FROM donor_profiles WHERE id = p_donor_id;
+
+  SELECT ua.id, op.full_name
+    INTO actor_id, actor_name
+    FROM user_accounts ua
+    LEFT JOIN officer_profiles op ON op.user_id = ua.id
+   WHERE ua.auth_user_id = auth.uid();
+
+  INSERT INTO donor_outreach_activities (donor_id, status, notes, author_officer, recorded_by)
+  VALUES (
+    p_donor_id,
+    new_status,
+    'Renewal letter generated' ||
+      CASE WHEN p_renewal_amount IS NOT NULL
+           THEN ' (PHP ' || to_char(p_renewal_amount, 'FM999,999,999,990.00') || ')'
+           ELSE '' END,
+    COALESCE(actor_name, 'System Admin'),
+    actor_id
+  );
+
+  RETURN saved;
+END;
+$$;
+
+REVOKE EXECUTE ON FUNCTION public.generate_renewal(BIGINT, TEXT, DATE, TEXT, TEXT, TEXT, NUMERIC) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.generate_renewal(BIGINT, TEXT, DATE, TEXT, TEXT, TEXT, NUMERIC) TO authenticated;
 
 CREATE POLICY "Allow authenticated users full access to officer_profiles"
   ON officer_profiles FOR ALL TO authenticated USING (true) WITH CHECK (true);
