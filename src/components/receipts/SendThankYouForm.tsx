@@ -156,43 +156,8 @@ export function SendThankYouForm({ letter, template, mailMode }: Props) {
         )}
       </div>
 
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_380px] xl:grid-cols-[minmax(0,1fr)_400px]">
-        {/* Left: the saved letter, as it was generated */}
-        <div className="border-border-soft bg-surface-white min-w-0 self-start overflow-hidden rounded-lg border">
-          <LetterPreview
-            text={letter.letter_text}
-            toolbarLeading={
-              <>
-                <FileText className="size-4 shrink-0" aria-hidden="true" />
-                <span className="min-w-0 truncate text-[13px] font-medium">
-                  {fileName}
-                </span>
-                <span
-                  className={
-                    alreadySent
-                      ? "border-border-soft bg-surface-soft text-text-secondary hidden h-[22px] shrink-0 items-center rounded-[4px] border px-2 text-xs font-medium xl:inline-flex"
-                      : "border-border-warning bg-surface-amber text-text-warning hidden h-[22px] shrink-0 items-center rounded-[4px] border px-2 text-xs font-medium xl:inline-flex"
-                  }
-                >
-                  {alreadySent ? "Sent" : "Dispatch prepared"}
-                </span>
-              </>
-            }
-            toolbarTrailing={
-              // The browser's print dialog has a "Save as PDF" destination.
-              <button
-                type="button"
-                onClick={() => window.print()}
-                className={`${secondaryButton} shrink-0`}
-              >
-                <Download className="size-4" aria-hidden="true" />
-                Download PDF
-              </button>
-            }
-          />
-        </div>
-
-        {/* Right: send details, status, email and confirmation (not printed) */}
+      <div className="grid gap-5 print:block lg:grid-cols-[440px_minmax(0,1fr)] xl:grid-cols-[460px_minmax(0,1fr)]">
+        {/* Left: send details, status, email and confirmation (not printed), like the other builders */}
         <div className="no-print border-border-soft bg-surface-white flex flex-col self-start overflow-hidden rounded-lg border">
           <div className="space-y-4 px-5 py-4">
             <h2 className="text-base font-semibold">Send details</h2>
@@ -384,6 +349,41 @@ export function SendThankYouForm({ letter, template, mailMode }: Props) {
               )}
             </div>
           )}
+        </div>
+
+        {/* Right: the saved letter, as it was generated */}
+        <div className="border-border-soft bg-surface-white min-w-0 self-start overflow-hidden rounded-lg border">
+          <LetterPreview
+            text={letter.letter_text}
+            toolbarLeading={
+              <>
+                <FileText className="size-4 shrink-0" aria-hidden="true" />
+                <span className="min-w-0 truncate text-[13px] font-medium">
+                  {fileName}
+                </span>
+                <span
+                  className={
+                    alreadySent
+                      ? "border-border-soft bg-surface-soft text-text-secondary hidden h-[22px] shrink-0 items-center rounded-[4px] border px-2 text-xs font-medium xl:inline-flex"
+                      : "border-border-warning bg-surface-amber text-text-warning hidden h-[22px] shrink-0 items-center rounded-[4px] border px-2 text-xs font-medium xl:inline-flex"
+                  }
+                >
+                  {alreadySent ? "Sent" : "Dispatch prepared"}
+                </span>
+              </>
+            }
+            toolbarTrailing={
+              // The browser's print dialog has a "Save as PDF" destination.
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className={`${secondaryButton} shrink-0`}
+              >
+                <Download className="size-4" aria-hidden="true" />
+                Download PDF
+              </button>
+            }
+          />
         </div>
       </div>
     </div>
