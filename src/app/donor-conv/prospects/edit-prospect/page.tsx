@@ -292,6 +292,11 @@ function EditProspectForm() {
   // True when ?id= does not match a prospect, so no blank form is shown for it.
   const [notFound, setNotFound] = useState(false);
   const [proposalRecord, setProposalRecord] = useState<ProposalRecord | null>(null);
+  // A proposal on file opens its page (view, or send if not sent yet);
+  // otherwise the builder starts a new one
+  const proposalHref = proposalRecord
+    ? `/donor-conv/proposals/send-proposal?proposalId=${proposalRecord.id}`
+    : `/donor-conv/proposals?prospectId=${prospectId}&id=${prospectId}&prospect=${encodeURIComponent(formData.prospectName)}`;
 
   useEffect(() => {
     let isCancelled = false;
@@ -647,10 +652,10 @@ function EditProspectForm() {
                   Record outreach
                 </button>
                 <Link
-                  href={`/donor-conv/proposals?prospectId=${prospectId}&id=${prospectId}&prospect=${encodeURIComponent(formData.prospectName)}`}
+                  href={proposalHref}
                   className="flex-1 min-[1100px]:flex-initial h-[26px] sm:h-[30px] px-2 sm:px-3 text-[0.59375rem] sm:text-[0.6875rem] font-medium text-[#1c1a1a] bg-white border border-[#d1d5db] rounded-md hover:bg-[#f7f6f6] transition shadow-xs cursor-pointer inline-flex items-center justify-center whitespace-nowrap min-w-0"
                 >
-                  Generate proposal
+                  {proposalRecord ? "View proposal" : "Generate proposal"}
                 </Link>
                 <button
                   type="button"
@@ -1086,14 +1091,11 @@ function EditProspectForm() {
 
     {/* TAB 2: PROPOSALS */}
     {activeTab === "proposals" && (() => {
-      const isSent =
-        proposalRecord?.status === "Sent" ||
-        formData.pipelineStatus === "Proposal Sent" ||
-        formData.pipelineStatus === "Secured Donor";
+      // The badge follows the proposal on file, like the button beside it,
+      // so the row never reads "Sent" next to "Generate Proposal"
+      const isSent = proposalRecord?.status === "Sent";
 
-      const isGenerated =
-        !isSent &&
-        (proposalRecord?.status === "Generated" || proposalRecord !== null);
+      const isGenerated = !isSent && proposalRecord !== null;
 
       const proposalStatus: "Draft" | "Generated" | "Sent" =
         isSent ? "Sent" : isGenerated ? "Generated" : "Draft";
@@ -1191,10 +1193,16 @@ function EditProspectForm() {
                   </td>
                   <td className="px-3.5 py-2 text-right whitespace-nowrap">
                     <Link
-                      href={`/donor-conv/proposals?prospectId=${prospectId}&id=${prospectId}&prospect=${encodeURIComponent(formData.prospectName)}`}
+                      href={proposalHref}
                       className="text-[0.65625rem] font-medium text-[#6b0f0f] hover:underline inline-flex items-center gap-1"
                     >
-                      <span>{proposalStatus === "Draft" ? "Generate Proposal" : "View Document"}</span>
+                      <span>
+                        {!proposalRecord
+                          ? "Generate Proposal"
+                          : proposalRecord.status === "Sent"
+                            ? "View Document"
+                            : "View & Send"}
+                      </span>
                     </Link>
                   </td>
                 </tr>
