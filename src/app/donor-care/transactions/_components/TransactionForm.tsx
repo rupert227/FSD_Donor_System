@@ -61,21 +61,14 @@ function formatDate(value: string): string {
   });
 }
 
-// Where the money comes from. Staff confirm it for every gift: a donor's earlier
-// gifts are only the starting point, since Community and International donors
-// give through more than one source.
-const SOURCE_OF_FUNDS_OPTIONS: SourceOfFundsEnum[] = [
-  "Corporate Partners",
-  "Direct (Individual)",
-  "Church Institutions",
-  "Community/Association",
-  "Social Enterprise",
-];
-
-// Only these donor types map to one source. The others start blank until picked.
+// Where the money comes from. Not asked on the form: it is filled in for the staff
+// from the donor's last gift, or else from the donor type (the most common source
+// for that type). It is still saved, since the Care report filters by it.
 const DEFAULT_SOURCE_BY_DONOR_TYPE: Record<string, SourceOfFundsEnum> = {
-  corporate: "Corporate Partners",
-  individual: "Direct (Individual)",
+  Corporate: "Corporate Partners",
+  Individual: "Direct (Individual)",
+  Community: "Church Institutions",
+  International: "Community/Association",
 };
 
 // Same classes as the Add Donor / Add Prospect forms
@@ -477,16 +470,20 @@ export function TransactionForm({ mode }: { mode: "add" | "edit" }) {
       );
       return;
     }
-    if (!values.sourceOfFunds || !values.paymentMethod || !(Number(values.amountPledge) > 0)) {
+    if (!values.paymentMethod || !(Number(values.amountPledge) > 0)) {
       setError("Fill in all fields marked with *. The amount must be more than 0.");
       return;
     }
+    const sourceOfFunds =
+      values.sourceOfFunds ||
+      DEFAULT_SOURCE_BY_DONOR_TYPE[values.donorType] ||
+      "Direct (Individual)";
 
     setSubmitting(true);
     const cash = values.paymentMethod === "Cash";
     const input = {
       donorId: values.donorId,
-      sourceOfFunds: values.sourceOfFunds,
+      sourceOfFunds,
       campaignName: values.campaignName,
       amountPledge: Number(values.amountPledge),
       // Cash is in hand the moment it's given, so the full amount counts as collected.
@@ -1058,17 +1055,6 @@ export function TransactionForm({ mode }: { mode: "add" | "edit" }) {
                   onChange={(v) => set("paymentMethod", v as PaymentMethodEnum)}
                   options={PAYMENT_METHOD_OPTIONS}
                   placeholder="Select payment method"
-                />
-              </Field>
-              <Field label="Source of Funds" required>
-                <ProspectSelectMenu
-                  value={form.sourceOfFunds}
-                  onChange={(v) => set("sourceOfFunds", v as SourceOfFundsEnum)}
-                  options={SOURCE_OF_FUNDS_OPTIONS}
-                  placeholder={
-                    !isEdit && !form.donorId ? "Select a donor first" : "Select source of funds"
-                  }
-                  disabled={!isEdit && !form.donorId}
                 />
               </Field>
               {/* Add: the COD request. Edit: the deposit bank (the COD request

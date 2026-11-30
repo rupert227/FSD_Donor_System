@@ -28,6 +28,8 @@ import {
   ProspectSelectMenu,
 } from "@/app/donor-conv/prospects/_components";
 import { getDonors } from "@/lib/donors/actions";
+import { useUserRole } from "@/lib/use-user-role";
+import { ContactQuota } from "./_components/ContactQuota";
 import {
   ALL_PERIODS,
   currentPeriod,
@@ -406,6 +408,7 @@ function DonorsTableSkeleton() {
 export default function DonorsPage() {
   useDocumentTitle(`${moduleName} - ${pageName}`);
   const navbarPreset = getNavbarPreset(0);
+  const { role } = useUserRole();
   const router = useRouter();
   const today = useToday();
 
@@ -697,8 +700,9 @@ export default function DonorsPage() {
             </div>
           </div>
 
-          {/* Quick preset filter pills from Figma 08.1_Retn_Filter and Sort */}
-          <div className="flex flex-wrap gap-2">
+          {/* Quick preset filter pills from Figma 08.1_Retn_Filter and Sort,
+              with the contact quota on the right (Figma Prototype V2) */}
+          <div className="flex flex-wrap items-center gap-2">
             {PRESET_PILLS.map((pill) => {
               const active = quickPill === pill.id;
               return (
@@ -730,6 +734,12 @@ export default function DonorsPage() {
                 </button>
               );
             })}
+            {/* The outreach quota is the Retention Officer's target */}
+            {role === "Retention Officer" && (
+              <div className="ml-auto">
+                <ContactQuota />
+              </div>
+            )}
           </div>
 
           {/* Table card */}

@@ -1,12 +1,8 @@
 import { Suspense } from "react";
 import Image from "next/image";
-import { Poppins } from "next/font/google";
 import { LoginForm } from "./LoginForm";
 
 export const metadata = { title: "Sign in - Caritas Manila FSD Donor System" };
-
-// The sign-in screen uses Poppins, as in the Figma prototype (01_Authentication_Sign-in)
-const poppins = Poppins({ subsets: ["latin"], weight: ["400", "600", "700"] });
 
 // Two soft glows over the brand color, as in the prototype
 const BRANDING_BG =
@@ -17,7 +13,7 @@ const BRANDING_BG =
 export default function LoginPage() {
   return (
     <main
-      className={`${poppins.className} flex min-h-screen items-center justify-center bg-content-background p-4`}
+      className="flex min-h-screen items-center justify-center bg-content-background p-4"
     >
       <div className="flex w-full max-w-[900px] flex-col overflow-hidden rounded-[10px] border border-border-soft bg-surface-white shadow-soft md:min-h-[413px] md:flex-row">
         {/* Left: branding */}
