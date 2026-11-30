@@ -1,6 +1,7 @@
 "use server";
 
 import { createClient } from "@/lib/supabase/server";
+import { canWrite, isUserRole } from "@/lib/access";
 import { isValidEmail } from "@/lib/proposals-data";
 import { sendMail, type MailMode } from "@/lib/mail";
 import { buildProposalPdf } from "@/lib/proposal-pdf";
@@ -29,7 +30,13 @@ export type SendRenewalResult =
       mailMode: MailMode | null;
       deliveredTo: string | null;
     }
-  | { ok: false; error: string };
+  | {
+      ok: false;
+      error: string;
+      // Set only when the email went out but the renewal could not be marked Sent,
+      // so the screen can stop the officer from sending it a second time.
+      emailAlreadySent?: true;
+    };
 
 type RenewalRow = {
   id: number;
@@ -41,13 +48,16 @@ type RenewalRow = {
 
 // Dispatches a saved renewal. For email it attaches the PDF and sends the message, and only
 // when that works does it mark the renewal Sent (and add the history line) through the
-// send_renewal function. Row level security decides who may do any of this.
+// send_renewal function. The role is checked here before any mail work (reading a renewal is
+// open to every signed-in role, so the database alone would only stop the final update).
 export async function sendRenewal(
   input: SendRenewalInput,
 ): Promise<SendRenewalResult> {
   if (
     !Number.isInteger(input.renewalId) ||
-    !DELIVERY_OPTIONS.includes(input.delivery)
+    !DELIVERY_OPTIONS.includes(input.delivery) ||
+    typeof input.subject !== "string" ||
+    typeof input.body !== "string"
   ) {
     return { ok: false, error: "That request was not valid." };
   }
@@ -68,6 +78,18 @@ export async function sendRenewal(
   const { data: auth } = await supabase.auth.getUser();
   if (!auth.user)
     return { ok: false, error: "You are signed out. Sign in again." };
+
+  // Only roles that may write in Donor Retention can send. A missing role or account row is
+  // refused here, because canWrite(null) would otherwise say yes.
+  const { data: me } = await supabase
+    .from("user_accounts")
+    .select("user_role")
+    .eq("auth_user_id", auth.user.id)
+    .maybeSingle();
+  const role = me?.user_role;
+  if (!isUserRole(role) || !canWrite(role, "donor-retn")) {
+    return { ok: false, error: "Your role cannot send renewals." };
+  }
 
   const { data } = await supabase
     .from("renewals")
@@ -140,12 +162,15 @@ export async function sendRenewal(
   });
   if (error) {
     console.error("send_renewal failed:", error);
-    return {
-      ok: false,
-      error: isEmail
-        ? "The email was sent, but the renewal could not be marked as sent. Tell the team before trying again."
-        : "The renewal could not be marked as sent.",
-    };
+    if (isEmail) {
+      return {
+        ok: false,
+        error:
+          "The email was sent, but the renewal could not be marked as sent. Tell the team before trying again.",
+        emailAlreadySent: true,
+      };
+    }
+    return { ok: false, error: "The renewal could not be marked as sent." };
   }
 
   return { ok: true, delivery: input.delivery, mailMode, deliveredTo };

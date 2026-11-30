@@ -45,8 +45,9 @@ type Props = {
 
 export function SendRenewalForm({ renewal, template, mailMode }: Props) {
   const router = useRouter();
-  const { canWriteModule } = useUserRole();
-  const canSend = canWriteModule("donor-retn");
+  const { canWriteModule, isLoading: roleLoading } = useUserRole();
+  // Until the role has loaded we cannot tell, so nobody is offered the controls yet.
+  const canSend = !roleLoading && canWriteModule("donor-retn");
 
   const [delivery, setDelivery] = useState<DeliveryPreferenceEnum>(
     "Email PDF (Softcopy)",
@@ -56,6 +57,9 @@ export function SendRenewalForm({ renewal, template, mailMode }: Props) {
   const [confirming, setConfirming] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Set when the email went out but the renewal was not marked Sent: sending again would
+  // email the donor twice, so the controls stay locked.
+  const [emailSent, setEmailSent] = useState(false);
 
   const donor = renewal.donor;
   const alreadySent = renewal.status === "Sent";
@@ -84,16 +88,27 @@ export function SendRenewalForm({ renewal, template, mailMode }: Props) {
   async function handleSend() {
     setSending(true);
     setError(null);
-    const result = await sendRenewal({
-      renewalId: renewal.id,
-      delivery,
-      subject,
-      body,
-    });
+    let result: Awaited<ReturnType<typeof sendRenewal>>;
+    try {
+      result = await sendRenewal({
+        renewalId: renewal.id,
+        delivery,
+        subject,
+        body,
+      });
+    } catch {
+      setSending(false);
+      setConfirming(false);
+      setError(
+        "The renewal could not be sent. Check your connection and try again.",
+      );
+      return;
+    }
     if (!result.ok) {
       setSending(false);
       setConfirming(false);
       setError(result.error);
+      if (result.emailAlreadySent) setEmailSent(true);
       return;
     }
     // Stay in the "sending" state on success so the button cannot be pressed twice
@@ -160,7 +175,7 @@ export function SendRenewalForm({ renewal, template, mailMode }: Props) {
             )}
           </div>
 
-          {!alreadySent && !canSend && (
+          {!alreadySent && !roleLoading && !canSend && (
             <p
               role="note"
               className="border-border-soft bg-surface-soft rounded-[6px] border px-3 py-2 text-[13px]"
@@ -182,7 +197,8 @@ export function SendRenewalForm({ renewal, template, mailMode }: Props) {
                     setDelivery(e.target.value as DeliveryPreferenceEnum);
                     setConfirming(false);
                   }}
-                  className={`${fieldClass} h-9 cursor-pointer`}
+                  disabled={emailSent}
+                  className={`${fieldClass} h-9 cursor-pointer disabled:cursor-not-allowed disabled:opacity-60`}
                 >
                   {DELIVERY_OPTIONS.map((option) => (
                     <option key={option} value={option}>
@@ -317,7 +333,7 @@ export function SendRenewalForm({ renewal, template, mailMode }: Props) {
               )}
               <button
                 type="button"
-                disabled={sending || (isEmail && !hasEmail)}
+                disabled={sending || emailSent || (isEmail && !hasEmail)}
                 onClick={() =>
                   confirming ? handleSend() : setConfirming(true)
                 }
