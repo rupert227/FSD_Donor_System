@@ -308,7 +308,7 @@ Stores generated thank-you letters (the receipt letter sent to a donor once thei
 - **`delivery_preference`** (`delivery_preference_enum`, `NOT NULL`, default `Email PDF (Softcopy)`)  
   How the letter is delivered. Prefilled from the transaction's certificate when there is one; the officer can change it.
 - **`dispatched_at`**, **`email_subject`**, **`email_body`** (all `NULLABLE`)  
-  Empty until a letter is sent (DTI0-30, Send Receipt).
+  Empty until a letter is sent (Send Receipt). When it is sent, the email fields hold the subject and message that went out (for Postal Mail and Hand Delivered they stay empty).
 - **`created_by`** (`INTEGER`, `FK`, `NULLABLE`)  
   Foreign key reference to the user account that generated the letter. Set by the database from the signed-in user.
 - **`created_at`**, **`updated_at`** (`TIMESTAMPTZ`)  
@@ -316,9 +316,11 @@ Stores generated thank-you letters (the receipt letter sent to a donor once thei
 
 A transaction can have at most one `Generated` (unsent) letter. A partial unique index enforces this in the database.
 
-Generating a letter (`generate_thank_you_letter()`) only works for a transaction in `Dispatch Preparation` with a real OR no. (not a `PENDING-` placeholder). If the transaction already has an unsent letter, that letter is updated instead of a second one being added. Generating does not change the transaction's `treasury_clearance_status` and writes no history line; the transaction is finalized when the letter is sent (DTI0-30).
+Generating a letter (`generate_thank_you_letter()`) only works for a transaction in `Dispatch Preparation` with a real OR no. (not a `PENDING-` placeholder). If the transaction already has an unsent letter, that letter is updated instead of a second one being added. Generating does not change the transaction's `treasury_clearance_status` and writes no history line; the transaction is finalized when the letter is sent.
 
 Donor Care Officers, Division Heads and System Administrators can read letters. Only Donor Care Officers and System Administrators can create or update them. Letters cannot be deleted from the app.
+
+Sending a letter (`send_thank_you_letter()`) marks it `Sent`, stores `dispatched_at`, `email_subject` and `email_body`, finalizes the transaction (`treasury_clearance_status` becomes `Transaction Finalized`, and `fulfillment_date` is set to today in Manila time unless it already has a date), and adds a line to `donor_outreach_activities` ("Thank-you letter (OR No. ...) sent by ..."), all in the same transaction. It only works on a `Generated` letter whose transaction is in `Dispatch Preparation` or already `Transaction Finalized`, and an `Email PDF (Softcopy)` send needs a valid donor email address. The delivery is the one saved on the letter. It does not change the donor's `engagement_status`. A database trigger (`trigger_block_sent_thank_you_letter_changes`) locks a letter that is already `Sent`: its content and dispatch details cannot change. The only exception is `created_by`, which Postgres clears when the officer's account is deleted. Reopening a sent letter will need a higher role's approval (a separate feature).
 
 ## 7. `officer_profiles`
 

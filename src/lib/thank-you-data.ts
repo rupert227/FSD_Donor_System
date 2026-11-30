@@ -1,6 +1,10 @@
-import type { DeliveryPreferenceEnum } from "@/types";
+import type {
+  DeliveryPreferenceEnum,
+  ThankYouLetterStatusEnum,
+  TreasuryClearanceStatusEnum,
+} from "@/types";
 import type { OfficerContact } from "@/types/proposal";
-import type { BuilderTransaction, OpenLetter } from "@/types/thank-you";
+import type { BuilderTransaction, OpenLetter, SendableLetter } from "@/types/thank-you";
 
 // The transaction and donor columns a thank-you letter needs, plus the transaction's
 // certificate of donation (COD), if one exists. The caller filters to Dispatch Preparation
@@ -97,4 +101,65 @@ export function matchesTransactionQuery(tx: BuilderTransaction, query: string): 
   return [tx.donor_name, tx.official_receipt_no, tx.campaign_name].some((field) =>
     field.toLowerCase().includes(q),
   );
+}
+
+// The columns the Send Receipt screen and its server action need: the letter, its transaction,
+// the donor and the certificate number.
+export const SENDABLE_LETTER_SELECT = `id, status, letter_text, letter_date, delivery_preference,
+  dispatched_at, email_subject, email_body, cleared_amount,
+  transactions ( id, official_receipt_no, campaign_name, treasury_clearance_status, fulfillment_date,
+    donor_profiles ( donor_name, primary_contact_person, email_address, delivery_address ),
+    certificate_of_donation ( certificate_no ) )`;
+
+type SendableTransactionRow = {
+  id: number;
+  official_receipt_no: string;
+  campaign_name: string;
+  treasury_clearance_status: TreasuryClearanceStatusEnum;
+  fulfillment_date: string | null;
+  donor_profiles: SendableLetter["donor"] | SendableLetter["donor"][] | null;
+  certificate_of_donation: { certificate_no: string } | { certificate_no: string }[] | null;
+};
+
+type SendableLetterRow = {
+  id: number;
+  status: ThankYouLetterStatusEnum;
+  letter_text: string;
+  letter_date: string;
+  delivery_preference: DeliveryPreferenceEnum;
+  dispatched_at: string | null;
+  email_subject: string | null;
+  email_body: string | null;
+  cleared_amount: number | string | null;
+  transactions: SendableTransactionRow | SendableTransactionRow[] | null;
+};
+
+// Turns one row from SENDABLE_LETTER_SELECT into a SendableLetter. The amount is a number even if
+// the database sent it as text. Returns null when the letter has no transaction or no donor, so
+// the caller shows "not found" instead of crashing.
+export function toSendableLetter(raw: unknown): SendableLetter | null {
+  const row = raw as SendableLetterRow;
+  const transaction = firstOf(row.transactions);
+  const donor = firstOf(transaction?.donor_profiles);
+  if (!transaction || !donor) return null;
+  return {
+    id: row.id,
+    status: row.status,
+    letter_text: row.letter_text,
+    letter_date: row.letter_date,
+    delivery_preference: row.delivery_preference,
+    dispatched_at: row.dispatched_at,
+    email_subject: row.email_subject,
+    email_body: row.email_body,
+    cleared_amount: row.cleared_amount === null ? null : Number(row.cleared_amount),
+    transaction: {
+      id: transaction.id,
+      official_receipt_no: transaction.official_receipt_no,
+      campaign_name: transaction.campaign_name,
+      treasury_clearance_status: transaction.treasury_clearance_status,
+      fulfillment_date: transaction.fulfillment_date,
+    },
+    donor,
+    certificate_no: firstOf(transaction.certificate_of_donation)?.certificate_no ?? null,
+  };
 }
