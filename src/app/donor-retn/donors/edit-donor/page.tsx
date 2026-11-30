@@ -18,14 +18,13 @@ import {
 import {
   getDonorById,
   updateDonor,
-  getDonorRenewals,
+  getDonorRenewalLetters,
   getDonorOutreachActivities,
   recordDonorOutreach,
-  type DonorRenewalItem,
+  type DonorRenewalLetter,
   type DonorOutreachItem,
 } from "@/lib/donors/actions";
 import { showToast, setPendingToast } from "@/lib/toast";
-import { STAGE_LABELS } from "@/lib/transactions/constants";
 import {
   OUTREACH_HEADER_MAX,
   encodeOutreachNotes,
@@ -192,7 +191,7 @@ function EditDonorForm() {
     lastContactDate: "",
   });
 
-  const [renewalsList, setRenewalsList] = useState<DonorRenewalItem[]>([]);
+  const [renewalLetters, setRenewalLetters] = useState<DonorRenewalLetter[]>([]);
   const [outreachRecords, setOutreachRecords] = useState<DonorOutreachItem[]>([]);
 
   const [activeTab, setActiveTab] = useState<"details" | "renewals" | "history">("details");
@@ -303,12 +302,12 @@ function EditDonorForm() {
           lastContactDate: donor.last_contact_date || "",
         });
 
-        const [renewals, outreach] = await Promise.all([
-          getDonorRenewals(numericId),
+        const [outreach, letters] = await Promise.all([
           getDonorOutreachActivities(numericId),
+          getDonorRenewalLetters(numericId),
         ]);
 
-        setRenewalsList(renewals);
+        setRenewalLetters(letters);
         setOutreachRecords(outreach);
       } catch (err) {
         console.error("Error loading donor:", err);
@@ -718,7 +717,7 @@ function EditDonorForm() {
             >
               <span>Renewals</span>
               <span className="rounded-full bg-[#f0eeee] px-1.5 py-0.2 text-[0.625rem] text-[#5c5757]">
-                {renewalsList.length}
+                {renewalLetters.length}
               </span>
             </button>
             <button
@@ -1065,77 +1064,92 @@ function EditDonorForm() {
             </form>
           )}
 
-          {/* TAB 2: RENEWALS & GIVING HISTORY */}
+          {/* TAB 2: RENEWALS. Same layout as the Proposals tab of a prospect */}
           {activeTab === "renewals" && (
-            <div className="p-5 sm:p-6 space-y-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h3 className="text-[0.75rem] font-bold text-[#3d0707]">
-                    Donation & Renewal Remittances
-                  </h3>
-                  <p className="text-[0.625rem] text-[#5c5757]">
-                    Official receipt records and campaign contributions for this donor.
-                  </p>
-                </div>
+            <div className="px-5 py-4 space-y-3">
+              <div>
+                <h3 className="text-[0.75rem] font-bold text-[#3d0707]">Formal Renewals & Documents</h3>
+                <p className="text-[0.625rem] text-[#5c5757]">
+                  Documents prepared for this donor&apos;s renewal
+                </p>
               </div>
-
-              {renewalsList.length === 0 ? (
-                <div className="py-12 text-center text-[0.75rem] text-[#5c5757]">
-                  No past donation records registered yet.
-                </div>
-              ) : (
-                <div className="overflow-x-auto border border-[#e3dfdf] rounded-md">
-                  <table className="w-full text-left text-[0.6875rem]">
-                    <thead className="bg-[#f7f6f6] text-[#5c5757] border-b border-[#e3dfdf]">
+              <div className="rounded-md border border-[#e3dfdf] overflow-x-auto bg-white shadow-2xs">
+                <table className="w-full min-w-[500px] text-left border-collapse">
+                  <thead>
+                    <tr className="bg-[#f7f6f6] border-b border-[#e3dfdf] text-[0.59375rem] uppercase font-semibold text-[#5c5757]">
+                      <th className="px-3.5 py-2">Document ID</th>
+                      <th className="px-3.5 py-2">Target Campaign</th>
+                      <th className="px-3.5 py-2">Renewal Amount</th>
+                      <th className="px-3.5 py-2">Date</th>
+                      <th className="px-3.5 py-2">Status</th>
+                      <th className="px-3.5 py-2 text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#f0eeee] text-[0.6875rem]">
+                    {renewalLetters.length === 0 ? (
                       <tr>
-                        <th className="px-3 py-2 font-semibold">Official Receipt</th>
-                        <th className="px-3 py-2 font-semibold">Campaign</th>
-                        <th className="px-3 py-2 font-semibold">Pledged Amount</th>
-                        <th className="px-3 py-2 font-semibold">Collected</th>
-                        <th className="px-3 py-2 font-semibold">Date</th>
-                        <th className="px-3 py-2 font-semibold">Clearance Status</th>
+                        <td className="px-3.5 py-2.5 text-[0.65625rem] text-[#8a8585]" colSpan={5}>
+                          No renewal letter yet
+                        </td>
+                        <td className="px-3.5 py-2.5 text-right whitespace-nowrap">
+                          <Link
+                            href={`/donor-retn/renewals?donorId=${donorId}&donor=${encodeURIComponent(formData.donorName)}`}
+                            className="text-[0.65625rem] font-medium text-[#6b0f0f] hover:underline"
+                          >
+                            Generate Renewal
+                          </Link>
+                        </td>
                       </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#f0eeee]">
-                      {renewalsList.map((r) => (
-                        <tr key={r.id} className="hover:bg-[#fafafa]">
-                          <td className="px-3 py-2.5 font-medium text-[#1c1a1a]">
-                            {r.officialReceiptNo || (
-                              <span className="font-normal text-[#8a8585]">Not issued yet</span>
-                            )}
-                          </td>
-                          <td className="px-3 py-2.5 text-[#5c5757]">
-                            {r.campaignName}
-                          </td>
-                          <td className="px-3 py-2.5 font-medium text-[#1c1a1a]">
-                            ₱{r.amountPledged.toLocaleString()}
-                          </td>
-                          <td className="px-3 py-2.5 font-semibold text-[#2d5f42]">
-                            ₱{r.amountCollected.toLocaleString()}
-                          </td>
-                          <td className="px-3 py-2.5 text-[#5c5757]">
-                            {r.transactionDate}
-                          </td>
-                          <td className="px-3 py-2.5">
-                            {/* Green only once finalized; still in progress shows amber */}
-                            <span
-                              className={cn(
-                                "inline-flex items-center rounded-[4px] px-2 py-0.5 text-[0.625rem] font-medium border",
-                                r.clearanceStatus === "Transaction Finalized"
-                                  ? "bg-emerald-50/60 text-[#2d5f42] border-[#d0e3d6]"
-                                  : "bg-amber-50/60 text-[#7a5e2c] border-[#e8ddcb]",
-                              )}
-                            >
-                              {STAGE_LABELS[r.clearanceStatus as keyof typeof STAGE_LABELS] ??
-                                r.clearanceStatus}
-                            </span>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
+                    ) : (
+                      renewalLetters.map((r) => {
+                        const shown = r.status === "Sent" ? r.dispatchedAt : r.letterDate ?? r.createdAt;
+                        return (
+                          <tr key={r.id}>
+                            <td className="px-3.5 py-2 text-[#1c1a1a] font-medium whitespace-nowrap text-[0.65625rem]">
+                              {`REN-${new Date(r.createdAt).getFullYear()}-${String(r.id).padStart(4, "0")}`}
+                            </td>
+                            <td className="px-3.5 py-2 text-[#1c1a1a] whitespace-nowrap text-[0.65625rem]">
+                              {formData.targetCampaign}
+                            </td>
+                            <td className="px-3.5 py-2 text-[#1c1a1a] font-medium whitespace-nowrap text-[0.65625rem]">
+                              ₱{r.amount.toLocaleString("en-US", { minimumFractionDigits: 2 })}
+                            </td>
+                            <td className="px-3.5 py-2 text-[#5c5757] whitespace-nowrap text-[0.65625rem]">
+                              {shown
+                                ? new Date(shown).toLocaleDateString("en-US", {
+                                    month: "short",
+                                    day: "numeric",
+                                    year: "numeric",
+                                  })
+                                : "—"}
+                            </td>
+                            <td className="px-3.5 py-2 whitespace-nowrap">
+                              <span
+                                className={cn(
+                                  "inline-flex items-center px-2 py-0.5 rounded-full text-[0.59375rem] font-medium border",
+                                  r.status === "Sent"
+                                    ? "bg-emerald-50/60 text-[#2d5f42] border-[#d0e3d6]"
+                                    : "bg-sky-50/70 text-[#2c5270] border-[#cbdce9]",
+                                )}
+                              >
+                                {r.status}
+                              </span>
+                            </td>
+                            <td className="px-3.5 py-2 text-right whitespace-nowrap">
+                              <Link
+                                href={`/donor-retn/renewals/send-renewal?renewalId=${r.id}`}
+                                className="text-[0.65625rem] font-medium text-[#6b0f0f] hover:underline"
+                              >
+                                {r.status === "Sent" ? "View Document" : "View & Send"}
+                              </Link>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
             </div>
           )}
 

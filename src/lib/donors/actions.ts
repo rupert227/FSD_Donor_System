@@ -431,6 +431,43 @@ export async function getDonorRenewals(
   return [];
 }
 
+export interface DonorRenewalLetter {
+  id: number;
+  createdAt: string;
+  letterDate: string | null;
+  dispatchedAt: string | null;
+  amount: number;
+  status: "Generated" | "Sent";
+}
+
+/** The renewal letters generated for a donor, newest first. */
+export async function getDonorRenewalLetters(
+  donorId: number | string
+): Promise<DonorRenewalLetter[]> {
+  const numericId = Number(donorId);
+  if (isNaN(numericId)) return [];
+  try {
+    const supabase = await getSupabase();
+    const { data, error } = await supabase
+      .from("renewals")
+      .select("id, created_at, letter_date, dispatched_at, renewal_amount, status")
+      .eq("donor_id", numericId)
+      .order("created_at", { ascending: false });
+    if (error || !data) return [];
+    return data.map((r) => ({
+      id: Number(r.id),
+      createdAt: r.created_at,
+      letterDate: r.letter_date,
+      dispatchedAt: r.dispatched_at,
+      amount: Number(r.renewal_amount) || 0,
+      status: r.status === "Sent" ? "Sent" : "Generated",
+    }));
+  } catch (err) {
+    console.warn("Could not fetch renewal letters for donor:", err);
+    return [];
+  }
+}
+
 /**
  * Fetch outreach touchpoints history for a donor strictly from Supabase `donor_outreach_activities`.
  */
