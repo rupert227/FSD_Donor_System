@@ -3,6 +3,15 @@
 import DashboardSkeleton from "@/app/dashboard/skeleton";
 
 import { AppShell } from "@/components/AppShell";
+import { Dashboard } from "@/lib/types";
+import { DropdownList, type DropdownOption } from "@/components/prefabs";
+import { LoadingScreen } from "@/components/prefabs";
+import { cn } from "cn";
+import { getNavbarPreset, moduleName } from "@/app/dashboard/struct";
+import { useDocumentTitle } from "@/components/Navbar";
+import { useEffect, useRef, useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+
 import {
   Check,
   ChevronLeft,
@@ -17,14 +26,6 @@ import {
   UserPlus,
   X,
 } from "lucide-react";
-import { Dashboard } from "@/lib/types";
-import { DropdownList, type DropdownOption } from "@/components/prefabs";
-import { LoadingScreen } from "@/components/prefabs";
-import { cn } from "cn";
-import { getNavbarPreset, moduleName } from "@/app/dashboard/struct";
-import { useDocumentTitle } from "@/components/Navbar";
-import { useEffect, useRef, useState } from "react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
 import {
   clamp,
@@ -114,6 +115,7 @@ export default function ReportsPageContent() {
 
   const [rrMonth, setRRMonth] = useState<DropdownOption>();
   const [rrApplyIsEnabled, setRRApplyIsEnabled] = useState(true);
+  const [rrAppliedFiltersCount, setRRAppliedFiltersCount] = useState(0);
   const [rrIsApplyingFilters, setRRIsApplyingFilters] = useState(false);
   const [rrIsReady, setRRIsReady] = useState(false);
   const [rrTriggerFetch, setRRTriggerFetch] = useState(false);
@@ -331,6 +333,13 @@ export default function ReportsPageContent() {
     rrAppliedFilters.current.priceOrder = rrSelectedFilters.current.priceOrder;
     rrAppliedFilters.current.dateOrder = rrSelectedFilters.current.dateOrder;
     rrAppliedFilters.current.status = rrSelectedFilters.current.status;
+
+    setRRAppliedFiltersCount(
+      (rrAppliedFilters.current.nameOrder != undefined ? 1 : 0) +
+        (rrAppliedFilters.current.priceOrder != undefined ? 1 : 0) +
+        (rrAppliedFilters.current.dateOrder != undefined ? 1 : 0) +
+        (rrAppliedFilters.current.status != undefined ? 1 : 0),
+    );
 
     setRRTriggerFetch((state) => !state);
     rrCloseFilterAction(false);
@@ -714,7 +723,9 @@ export default function ReportsPageContent() {
                       className="text-surface-white bg-brand-primary rounded-button disabled:opacity-button-disabled flex h-9 cursor-pointer items-center gap-1 px-3 py-2 text-[0.75rem] font-medium enabled:hover:opacity-75 disabled:cursor-not-allowed"
                     >
                       <Filter className="text-surface-white h-4 w-4 shrink-0" />
-                      Filters
+                      Filters{" "}
+                      {rrAppliedFiltersCount > 0 &&
+                        `(${rrAppliedFiltersCount})`}
                     </button>
                     <div className="relative">
                       {rrIsFilterVisible && (

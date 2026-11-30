@@ -49,12 +49,10 @@ export async function GET(request: Request) {
     const { searchParams } = new URL(request.url);
 
     const year = searchParams.get("year") ?? undefined;
-    const targetCampaign = searchParams.get("targetCampaign") ?? undefined;
-    const engagementStatus = searchParams.get("engagementStatus") ?? undefined;
 
     /*
     console.log(
-      `[GET] Dashboard report filters: ${year}, ${targetCampaign}, ${engagementStatus}`,
+      `[GET] Dashboard report filters: ${year}`,
     );
     */
 
