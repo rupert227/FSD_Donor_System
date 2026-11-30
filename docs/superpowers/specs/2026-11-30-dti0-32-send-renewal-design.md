@@ -54,7 +54,8 @@ Also mirrored in `supabase/schema.sql`, `docs/01-schema.md`, and `src/types/data
   `proposal-email.ts` is not edited.
 - `src/lib/proposal-pdf.ts`: `buildProposalPdf(letterText, title = "Proposal")`. Backward-compatible; renewals pass
   `"Renewal"`. Shown to Leon before the edit because the file is shared with the proposal code.
-- `src/app/donor-retn/renewals/send-renewal/actions.ts` (server action `sendRenewal`, plus `getMailModeForScreen`).
+- `src/app/donor-retn/renewals/send-renewal/actions.ts` (server action `sendRenewal`). The page reads the mail mode
+  on the server (`getMailMode()`) and passes it to the form as a prop, so there is no second server action for it.
   Validates input (integer id, one of the three delivery options, email needs a subject and message, subject at most
   200 characters), checks sign-in, loads the renewal and donor, stops if the status is not `Generated`. For email:
   checks the donor address, builds the PDF from the saved `letter_text` named with `renewalFileName`, sends it with
@@ -62,7 +63,9 @@ Also mirrored in `supabase/schema.sql`, `docs/01-schema.md`, and `src/types/data
   follow Send Proposal, including "The email was sent, but the renewal could not be marked as sent. Tell the team before
   trying again."
 - `src/app/donor-retn/renewals/send-renewal/page.tsx` (server): `connection()`, reads `renewalId`, loads the renewal with
-  its donor and the signed-in officer's name and title, all inside `<Suspense>`. `skeleton.tsx` next to it.
+  its donor and the signed-in officer's name and title, all inside `<Suspense>`. It reuses `../skeleton.tsx` (the same
+  two-card loading layout as the builder), so there is no new skeleton file. The email template (subject and body) is
+  built on the server and passed to the form as a prop.
 - `src/components/renewals/SendRenewalForm.tsx` (client), next to `RenewalBuilder.tsx`.
 
 ## Screen: `/donor-retn/renewals/send-renewal?renewalId=N`
@@ -75,9 +78,12 @@ Two cards, as in Send Proposal.
 - **Right:** the saved letter in `LetterPreview`, as generated.
 - **Sending:** the first click on "Send renewal" asks for confirmation ("Send this email with the PDF to <address>? This
   cannot be undone."); "Confirm and send" sends. Postal Mail and Hand Delivered show "Nothing is emailed. This records
-  the renewal as sent by ...". Success: `showToast` from `@/lib/toast` ("Renewal sent", or "marked as sent (test mode: no
-  email reached the donor)" when `MAIL_MODE` is not `send`), then redirect to `/donor-retn/renewals`.
-- **Already sent:** read-only, as in decision 5.
+  the renewal as sent by ...". Success: `setPendingToast` from `@/lib/toast` (the repo's convention for a toast that
+  must survive a redirect) with "Renewal sent", or "marked as sent (test mode: no email reached the donor)" when
+  `MAIL_MODE` is not `send`, then `router.push("/donor-retn/renewals")`.
+- **Already sent:** read-only, as in decision 5. The saved delivery method, subject and message are shown as plain
+  text (not as disabled inputs), and the Send button is hidden. Dates are shown in Asia/Manila time so the server and
+  browser render the same text.
 - **Role gate:** `useUserRole().canWriteModule("donor-retn")`. Read-only roles see the panel and a note, not the Send
   controls (the database refuses them anyway).
 - **Errors:** missing or non-numeric `renewalId`, or no such renewal: "That renewal was not found" with a link back to
