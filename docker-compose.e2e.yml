@@ -1,0 +1,57 @@
+# Runs the live Playwright tests inside Docker. Use it together with docker-compose.yml:
+#
+#   TEST_PASSWORD=... E2E_SUPABASE_URL=... E2E_SUPABASE_KEY=... \
+#     docker compose -f docker-compose.yml -f docker-compose.e2e.yml run --rm e2e
+#
+# Type the three values in your own terminal. They are listed below by NAME only, so Docker
+# takes them from your shell and they are never written to a file. Use the publishable key,
+# not the secret key. Stop `npm run dev` first: the app container uses port 3000.
+# Run another spec with:  ... run --rm e2e npx playwright test e2e/<file>.spec.ts
+
+services:
+  app:
+    environment:
+      # Overrides .env.local: the email is built but never delivered. Never use "send" in tests.
+      MAIL_MODE: dry-run
+
+  e2e:
+    # The version must match @playwright/test in package.json (1.65.0).
+    image: mcr.microsoft.com/playwright:v1.65.0-jammy
+    working_dir: /app
+    ipc: host
+    # Shares the app container's network, so the browser reaches the app at http://localhost:3000.
+    # Do NOT use the hostname "app": ".app" is a top-level domain that Chromium always upgrades to
+    # https (ERR_SSL_PROTOCOL_ERROR), and Next.js's dev server only trusts "localhost" as an origin.
+    network_mode: "service:app"
+    depends_on:
+      - app
+    environment:
+      - E2E_BASE_URL=http://localhost:3000
+      - TEST_PASSWORD
+      - E2E_SUPABASE_URL
+      - E2E_SUPABASE_KEY
+    volumes:
+      - .:/app
+      # Linux copy of node_modules, so the Mac one is never mixed in. Kept between runs.
+      - e2e_node_modules:/app/node_modules
+    command:
+      - sh
+      - -c
+      - |
+        set -e
+        npm ci --ignore-scripts
+        node -e "
+          const url = 'http://localhost:3000/login';
+          (async () => {
+            for (let i = 0; i < 90; i++) {
+              try { const r = await fetch(url); if (r.status < 500) return; } catch {}
+              await new Promise((ok) => setTimeout(ok, 2000));
+            }
+            console.error('The app did not answer in time.');
+            process.exit(1);
+          })();
+        "
+        npx playwright test e2e/send-renewal.spec.ts --timeout=120000 --output=/tmp/pw-results
+
+volumes:
+  e2e_node_modules:
