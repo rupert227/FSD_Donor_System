@@ -76,6 +76,100 @@ async function getSupabase() {
   return createServerSupabase();
 }
 
+export interface PledgeSuggestion {
+  amount: number | null;
+  amountNote: string | null; // where the amount came from, shown under the field
+  paymentMethod: PaymentMethodEnum | null;
+}
+
+function shortDate(iso: string) {
+  return new Date(iso).toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "Asia/Manila",
+  });
+}
+
+/**
+ * What to start a new transaction with, so Donor Care does not have to look the
+ * donor up in Conversion or Retention. The amount, in order:
+ *   1. a renewal letter sent after the donor's last gift (the recommitment)
+ *   2. the target amount of the prospect they came from, if this is their first gift
+ *   3. the amount of their last gift
+ * The payment method is their last gift's, unless it was cash (cash marks the full
+ * amount as collected on save, so staff confirm that one themselves).
+ */
+export async function getPledgeSuggestion(donorId: number): Promise<PledgeSuggestion> {
+  const empty: PledgeSuggestion = { amount: null, amountNote: null, paymentMethod: null };
+  try {
+    const supabase = await getSupabase();
+    const [lastTx, renewal, donor] = await Promise.all([
+      supabase
+        .from("transactions")
+        .select("amount_pledge, payment_method, created_at, transaction_date")
+        .eq("donor_id", donorId)
+        .order("transaction_date", { ascending: false })
+        .order("id", { ascending: false })
+        .limit(1)
+        .maybeSingle(),
+      supabase
+        .from("renewals")
+        .select("renewal_amount, letter_date, created_at")
+        .eq("donor_id", donorId)
+        .gt("renewal_amount", 0)
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle(),
+      supabase
+        .from("donor_profiles")
+        .select("converted_from_lead_id")
+        .eq("id", donorId)
+        .maybeSingle(),
+    ]);
+
+    const last = lastTx.data;
+    const paymentMethod =
+      last && last.payment_method !== "Cash" ? (last.payment_method as PaymentMethodEnum) : null;
+
+    const r = renewal.data;
+    if (r && (!last || new Date(r.created_at) > new Date(last.created_at))) {
+      return {
+        amount: Number(r.renewal_amount),
+        amountNote: `From the renewal letter of ${shortDate(r.letter_date ?? r.created_at)}`,
+        paymentMethod,
+      };
+    }
+
+    const leadId = donor.data?.converted_from_lead_id;
+    if (!last && leadId) {
+      const { data: lead } = await supabase
+        .from("lead_prospects")
+        .select("target_amount")
+        .eq("id", leadId)
+        .maybeSingle();
+      if (lead && Number(lead.target_amount) > 0) {
+        return {
+          amount: Number(lead.target_amount),
+          amountNote: "From the prospect's target amount",
+          paymentMethod,
+        };
+      }
+    }
+
+    if (last && Number(last.amount_pledge) > 0) {
+      return {
+        amount: Number(last.amount_pledge),
+        amountNote: `Same as their last gift (${shortDate(last.transaction_date ?? last.created_at)})`,
+        paymentMethod,
+      };
+    }
+    return { ...empty, paymentMethod };
+  } catch {
+    return empty;
+  }
+}
+
 /**
  * The source of funds to start a new transaction with: the one this donor's most
  * recent gift came through, or null if they have none (staff then pick it).

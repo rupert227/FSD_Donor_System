@@ -13,6 +13,7 @@ import { getDonors, type DonorDetail } from "@/lib/donors/actions";
 import {
   createTransaction,
   getDonorLastSourceOfFunds,
+  getPledgeSuggestion,
   getTransactionById,
   updateTransaction,
 } from "@/lib/transactions/actions";
@@ -70,6 +71,9 @@ const DEFAULT_SOURCE_BY_DONOR_TYPE: Record<string, SourceOfFundsEnum> = {
   Community: "Church Institutions",
   International: "Community/Association",
 };
+
+// Small note under a field that was filled in for the staff
+const PREFILL_NOTE_CLS = "mt-1 text-[0.625rem] leading-tight text-[#8a8484]";
 
 // Same classes as the Add Donor / Add Prospect forms
 const INPUT_CLS =
@@ -313,6 +317,11 @@ export function TransactionForm({ mode }: { mode: "add" | "edit" }) {
   const [notFound, setNotFound] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Where a pre-filled amount / payment method came from; cleared once staff change it
+  const [prefill, setPrefill] = useState<{ amount: string | null; payment: string | null }>({
+    amount: null,
+    payment: null,
+  });
 
   const [donors, setDonors] = useState<DonorDetail[]>([]);
   const [donorsLoaded, setDonorsLoaded] = useState(false);
@@ -453,6 +462,26 @@ export function TransactionForm({ mode }: { mode: "add" | "edit" }) {
     getDonorLastSourceOfFunds(d.id).then((source) => {
       if (!source) return;
       setForm((prev) => (prev.donorId === d.id ? { ...prev, sourceOfFunds: source } : prev));
+    });
+    if (isEdit) return;
+    // Start the amount and payment method from what was agreed, so Donor Care does
+    // not have to look the donor up in Conversion or Retention
+    setPrefill({ amount: null, payment: null });
+    setForm((prev) => ({ ...prev, amountPledge: "", paymentMethod: "" }));
+    getPledgeSuggestion(d.id).then((s) => {
+      setForm((prev) =>
+        prev.donorId === d.id
+          ? {
+              ...prev,
+              amountPledge: s.amount ? String(s.amount) : prev.amountPledge,
+              paymentMethod: s.paymentMethod ?? prev.paymentMethod,
+            }
+          : prev,
+      );
+      setPrefill({
+        amount: s.amount ? s.amountNote : null,
+        payment: s.paymentMethod ? "Same as their last gift" : null,
+      });
     });
   }
   useEffect(() => {
@@ -1044,18 +1073,30 @@ export function TransactionForm({ mode }: { mode: "add" | "edit" }) {
                   step="0.01"
                   required
                   value={form.amountPledge}
-                  onChange={(e) => set("amountPledge", e.target.value)}
+                  onChange={(e) => {
+                    set("amountPledge", e.target.value);
+                    setPrefill((p) => ({ ...p, amount: null }));
+                  }}
                   placeholder="0.00"
                   className={INPUT_CLS}
                 />
+                {!isEdit && prefill.amount && (
+                  <p className={PREFILL_NOTE_CLS}>{prefill.amount}</p>
+                )}
               </Field>
               <Field label="Payment Method" required>
                 <ProspectSelectMenu
                   value={form.paymentMethod}
-                  onChange={(v) => set("paymentMethod", v as PaymentMethodEnum)}
+                  onChange={(v) => {
+                    set("paymentMethod", v as PaymentMethodEnum);
+                    setPrefill((p) => ({ ...p, payment: null }));
+                  }}
                   options={PAYMENT_METHOD_OPTIONS}
                   placeholder="Select payment method"
                 />
+                {!isEdit && prefill.payment && (
+                  <p className={PREFILL_NOTE_CLS}>{prefill.payment}</p>
+                )}
               </Field>
               {/* Add: the COD request. Edit: the deposit bank (the COD request
                   moves down next to the COD no.) */}
