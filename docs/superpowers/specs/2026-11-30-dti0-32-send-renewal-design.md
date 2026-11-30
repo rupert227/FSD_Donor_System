@@ -1,7 +1,7 @@
 # DTI0-32 Send Renewal: design
 
 Jira: DTI0-32 "M2 · Retn_Send Renewal · Dispatch renewal file" (Leon, Module 2).
-Branch: `dti0-32-send-renewal`, cut from `dti0-25-generate-renewal` on 2026-11-30 (PR #5 was still open).
+Branch: `dti0-32-send-renewal`, cut from `dti0-25-generate-renewal` on 2026-11-30, then rebased onto `origin/main` once PR #5 was squash-merged (`ee3413f`).
 Pattern mirrored: DTI0-35 Send Proposal (on `main`).
 
 ## Goal

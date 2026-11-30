@@ -13,7 +13,7 @@
 
 ## Global Constraints
 
-- Branch `dti0-32-send-renewal` (cut from `dti0-25-generate-renewal` because PR #5 was still open on 2026-11-30). `AGENTS.md` stays untracked; never commit it. If PR #5 merges first, rebase onto `origin/main` only with Leon's OK.
+- Branch `dti0-32-send-renewal`, sitting on `origin/main` (`ee3413f`, DTI0-25 squash-merged as PR #5). It was cut from the old DTI0-25 branch and rebased onto `main` on 2026-11-30. `AGENTS.md` stays untracked; never commit it.
 - Tests (`e2e/*.spec.ts`) are NOT committed on this branch. They stay untracked here and move to branch `dti0-35-e2e-tests` at the end (Task 8) through a temporary `git worktree`; never switch branches for that. `playwright.config.ts` is already tracked here.
 - Do not edit `proposal-email.ts`, `ProposalBuilder.tsx`, `RenewalBuilder.tsx` or the Send Proposal files. The only shared-file edit is the backward-compatible title argument in `src/lib/proposal-pdf.ts` (Task 4), shown to Leon first.
 - Never print or read `.env.local`. Test credentials come from shell variables `TEST_PASSWORD`, `E2E_SUPABASE_URL`, `E2E_SUPABASE_KEY` that Leon types himself (publishable key, never the secret key). Never ask him to paste the password into chat and never put it in a command.

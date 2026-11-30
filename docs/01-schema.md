@@ -283,6 +283,8 @@ Generating a renewal (`generate_renewal()`) saves the letter, moves the donor's 
 
 Everyone signed in can read renewals. Only the Retention Officer, Donor Care Officer and System Administrator can create or update them. Renewals cannot be deleted from the app.
 
+Sending a renewal (`send_renewal()`) marks it `Sent`, stores `delivery_preference`, `dispatched_at`, `email_subject` and `email_body`, and adds a line to `donor_outreach_activities` ("Renewal letter sent by ..."), all in the same transaction. It only works on a `Generated` renewal, and an `Email PDF (Softcopy)` send needs a valid donor email address. It does not change the donor's `engagement_status`. A database trigger (`trigger_block_sent_renewal_changes`) rejects any update to a renewal that is already `Sent`, so a sent letter is locked. Reopening a sent renewal will need a higher role's approval (a separate feature).
+
 ## 7. `officer_profiles`
 
 Stores staff details used in letters, kept separate from the sign-in credentials in `user_accounts`. The officer's email is read from `user_accounts.email_address`.
