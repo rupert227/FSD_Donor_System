@@ -226,6 +226,8 @@ function drawFooter(page: PDFPage, fonts: Fonts): number {
 // on more pages (letterhead on the first, footer on every page).
 export async function buildProposalPdf(
   letterText: string,
+  // The title stored inside the PDF file. Renewals pass "Renewal".
+  title = "Proposal",
 ): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   doc.registerFontkit(fontkit);
@@ -235,7 +237,7 @@ export async function buildProposalPdf(
     }),
     bold: await doc.embedFont(await readFile(FONT_BOLD), { subset: true }),
   };
-  doc.setTitle("Proposal");
+  doc.setTitle(title);
   doc.setProducer("Caritas Manila FSD Donor System");
 
   let page = doc.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
