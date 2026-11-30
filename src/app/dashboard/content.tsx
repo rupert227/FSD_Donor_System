@@ -577,7 +577,7 @@ export default function ReportsPageContent() {
             </div>
             <div className="border-border-soft bg-surface-white rounded-panel border p-4 shadow-sm">
               <p className="text-text-secondary text-[0.9rem] font-medium">
-                Total Active Donors
+                Total Donors
               </p>
               <p className="text-text-primary mt-1 text-[1.75rem] font-semibold break-all">
                 {formatNumber(report.report?.totalActiveDonors, true, false)}
@@ -603,14 +603,14 @@ export default function ReportsPageContent() {
           <div className="grid h-98 grid-cols-2 gap-4">
             <div className="border-border-soft bg-surface-white rounded-panel flex flex-col overflow-auto border shadow-sm">
               <div className="border-border-soft flex border-b">
-                <div className="flex flex-1 px-4 pt-4 pb-2">
+                <div className="flex flex-1 items-center px-4 py-3">
                   <div className="flex items-center gap-2">
                     <div>
                       <p className="text-text-primary text-[1.0rem] font-semibold">
                         Revenue - Collected vs Targeted
                       </p>
                       <p className="text-text-secondary text-[0.75rem]">
-                        Based on transactions table
+                        Click each month to view related progressions
                       </p>
                     </div>
                   </div>
@@ -701,14 +701,14 @@ export default function ReportsPageContent() {
             </div>
             <div className="border-border-soft bg-surface-white rounded-panel flex flex-col overflow-auto border shadow-sm">
               <div className="border-border-soft flex border-b">
-                <div className="flex flex-1 px-4 pt-4 pb-2">
+                <div className="flex flex-1 items-center px-4 py-3">
                   <div className="flex items-center gap-2">
                     <div>
                       <p className="text-text-primary text-[1.0rem] font-semibold">
-                        Revenue Receipts
+                        Pledge Progressions
                       </p>
                       <p className="text-text-secondary text-[0.75rem]">
-                        For the month of {rrMonth?.label ?? "(All Months)"}{" "}
+                        {rrMonth?.label ?? "(All Months)"}{" "}
                         {appliedFilters.current.year ?? "(All Years)"}
                       </p>
                     </div>
@@ -902,7 +902,7 @@ export default function ReportsPageContent() {
                   {!rrIsReady ? (
                     <div className="animate-in fade-in flex h-full flex-1 duration-75">
                       <LoadingScreen
-                        label="Fetching Revenue Receipts"
+                        label="Fetching Pledge Progressions"
                         className="text-[1.0rem]"
                       />
                     </div>
@@ -919,7 +919,7 @@ export default function ReportsPageContent() {
                                 {receipt.name}
                               </p>
                               <p className="text-text-secondary text-[0.8rem]">
-                                {formatReportDate(receipt.timestamp)}
+                                {formatReportDate(receipt.timestamp, false)}
                               </p>
                             </div>
                             <div className="ml-auto flex w-full flex-col gap-1">
@@ -994,7 +994,7 @@ export default function ReportsPageContent() {
                           setRRTriggerFetch((state) => !state);
                         }}
                         disabled={rrCurrentPage <= 1}
-                        className="rounded-button border-border-soft enabled:hover:bg-surface-soft-hover disabled:opacity-button-disabled flex h-8 w-8 shrink-0 items-center justify-center border hover:cursor-pointer disabled:cursor-not-allowed"
+                        className="rounded-button border-border-soft enabled:hover:bg-surface-soft-hover disabled:opacity-button-disabled mr-1 flex h-8 w-8 shrink-0 items-center justify-center border hover:cursor-pointer disabled:cursor-not-allowed"
                       >
                         <ChevronLeft className="h-4 w-4 shrink-0" />
                       </button>
@@ -1013,7 +1013,7 @@ export default function ReportsPageContent() {
                                 setRRTriggerFetch((state) => !state);
                               }}
                               className={cn(
-                                "rounded-button h-8 min-w-8 shrink-0 border px-2 text-[0.75rem] text-nowrap hover:cursor-pointer",
+                                "rounded-button mr-1 h-8 min-w-8 shrink-0 border px-2 text-[0.75rem] text-nowrap hover:cursor-pointer",
                                 page === rrCurrentPage
                                   ? "border-brand-primary bg-brand-primary text-surface-white font-semibold"
                                   : "border-border-strong hover:bg-surface-soft-hover",
@@ -1066,7 +1066,7 @@ export default function ReportsPageContent() {
               )}
             </div>
           </div>
-          <div className="grid h-50 grid-cols-3 gap-4">
+          <div className="grid h-fit grid-cols-3 gap-4">
             <div className="border-border-soft bg-surface-white rounded-panel h-fit border p-4 shadow-sm">
               <div className="flex items-center gap-2">
                 <UserPlus className="text-text-secondary h-4 w-4 shrink-0" />
@@ -1179,14 +1179,14 @@ export default function ReportsPageContent() {
                 </div>
               </div>
             </div>
-            <div className="border-border-soft bg-surface-white rounded-panel h-fit border p-4 shadow-sm">
+            <div className="border-border-soft bg-surface-white rounded-panel flex h-full flex-col border p-4 shadow-sm">
               <div className="flex items-center gap-2">
                 <RefreshCw className="text-text-secondary h-4 w-4 shrink-0" />
                 <p className="text-text-primary text-[0.9rem] font-medium">
                   Donor Retention
                 </p>
               </div>
-              <div className="mt-2 flex flex-col gap-3">
+              <div className="mt-2 flex flex-1 flex-col justify-center gap-3">
                 <div className="flex flex-col gap-1">
                   <div className="flex items-center gap-1.25">
                     <p className="text-text-primary text-[0.8rem]">
@@ -1239,71 +1239,16 @@ export default function ReportsPageContent() {
                     />
                   </div>
                 </div>
-                <div className="flex flex-col gap-1">
-                  <div className="flex items-center gap-1.25">
-                    <p className="text-text-primary text-[0.8rem]">
-                      Dormant donors reactivated
-                    </p>
-                    <div className="group relative inline-block">
-                      <Info className="text-text-muted h-3 w-3 shrink-0" />
-                      <p className="border-border-soft rounded-button bg-surface-white text-text-primary invisible absolute bottom-full left-1/2 mb-2 w-max max-w-60 -translate-x-1/2 border px-3 py-1.5 text-[0.75rem] font-normal whitespace-normal opacity-0 shadow-lg transition-opacity duration-300 group-hover:visible group-hover:opacity-100">
-                        The number of unique donors with a recorded{" "}
-                        <span className="font-semibold">
-                          Reactivation Activity
-                        </span>{" "}
-                        within the selected year, divided by the{" "}
-                        <span className="font-semibold">
-                          Total Number of Donors
-                        </span>{" "}
-                        created within the same year.
-                      </p>
-                    </div>
-                    <div className="text-text-primary ml-auto flex gap-1 text-[0.8rem] text-nowrap">
-                      <p>
-                        {formatNumber(
-                          report.report?.donorRetention
-                            ?.dormantDonorsReactivated?.[0],
-                          true,
-                          false,
-                        )}{" "}
-                        /{" "}
-                        {formatNumber(
-                          report.report?.donorRetention
-                            ?.dormantDonorsReactivated?.[1],
-                          true,
-                          false,
-                        )}
-                      </p>
-                      <p className="text-text-muted">•</p>
-                      <p className="font-semibold">
-                        {formatPercent(
-                          report.report?.donorRetention
-                            ?.dormantDonorsReactivated?.[2],
-                          false,
-                        )}
-                      </p>
-                    </div>
-                  </div>
-                  <div className="bg-text-muted/25 h-2 rounded-full">
-                    <div
-                      style={{
-                        backgroundColor: `color-mix(in hsl, var(--bar-positive) ${clamp(report.report?.donorRetention?.dormantDonorsReactivated?.[2] ?? 0, 0, 1) * 100}%, var(--bar-negative))`,
-                        width: `${(report.report?.donorRetention?.dormantDonorsReactivated?.[2] ?? 0) * 100}%`,
-                      }}
-                      className="h-2 max-w-full rounded-full"
-                    />
-                  </div>
-                </div>
               </div>
             </div>
-            <div className="border-border-soft bg-surface-white rounded-panel h-fit border p-4 shadow-sm">
+            <div className="border-border-soft bg-surface-white rounded-panel flex h-full flex-col border p-4 shadow-sm">
               <div className="flex items-center gap-2">
                 <Database className="text-text-secondary h-4 w-4 shrink-0" />
                 <p className="text-text-primary text-[0.9rem] font-medium">
                   Donor Care
                 </p>
               </div>
-              <div className="mt-2 flex flex-col gap-3">
+              <div className="mt-2 flex flex-1 flex-col justify-center gap-3">
                 <div className="flex flex-col gap-1">
                   <div className="flex items-center gap-1.25">
                     <p className="text-text-primary text-[0.8rem]">
@@ -1351,56 +1296,6 @@ export default function ReportsPageContent() {
                       style={{
                         backgroundColor: `color-mix(in hsl, var(--bar-positive) ${clamp(report.report?.donorCare?.bankDepositsVerified?.[2] ?? 0, 0, 1) * 100}%, var(--bar-negative))`,
                         width: `${(report.report?.donorCare?.bankDepositsVerified?.[2] ?? 0) * 100}%`,
-                      }}
-                      className="h-2 max-w-full rounded-full"
-                    />
-                  </div>
-                </div>
-                <div className="flex flex-col gap-1">
-                  <div className="flex items-center gap-1.25">
-                    <p className="text-text-primary text-[0.8rem]">
-                      Receipts dispatched
-                    </p>
-                    <div className="group relative inline-block">
-                      <Info className="text-text-muted h-3 w-3 shrink-0" />
-                      <p className="border-border-soft rounded-button bg-surface-white text-text-primary invisible absolute bottom-full left-1/2 mb-2 w-max max-w-60 -translate-x-1/2 border px-3 py-1.5 text-[0.75rem] font-normal whitespace-normal opacity-0 shadow-lg transition-opacity duration-300 group-hover:visible group-hover:opacity-100">
-                        The number of certificates of donation with a recorded{" "}
-                        <span className="font-semibold">Dispatch Date</span>,
-                        divided by the{" "}
-                        <span className="font-semibold">
-                          Total Number of Certificates
-                        </span>{" "}
-                        issued within the selected year.
-                      </p>
-                    </div>
-                    <div className="text-text-primary ml-auto flex gap-1 text-[0.8rem] text-nowrap">
-                      <p>
-                        {formatNumber(
-                          report.report?.donorCare?.receiptsDispatched?.[0],
-                          true,
-                          false,
-                        )}{" "}
-                        /{" "}
-                        {formatNumber(
-                          report.report?.donorCare?.receiptsDispatched?.[1],
-                          true,
-                          false,
-                        )}
-                      </p>
-                      <p className="text-text-muted">•</p>
-                      <p className="font-semibold">
-                        {formatPercent(
-                          report.report?.donorCare?.receiptsDispatched?.[2],
-                          false,
-                        )}
-                      </p>
-                    </div>
-                  </div>
-                  <div className="bg-text-muted/25 h-2 rounded-full">
-                    <div
-                      style={{
-                        backgroundColor: `color-mix(in hsl, var(--bar-positive) ${clamp(report.report?.donorCare?.receiptsDispatched?.[2] ?? 0, 0, 1) * 100}%, var(--bar-negative))`,
-                        width: `${(report.report?.donorCare?.receiptsDispatched?.[2] ?? 0) * 100}%`,
                       }}
                       className="h-2 max-w-full rounded-full"
                     />

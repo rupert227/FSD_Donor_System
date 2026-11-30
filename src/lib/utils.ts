@@ -1,3 +1,18 @@
+const dateOptions: Intl.DateTimeFormatOptions = {
+  year: "numeric",
+  month: "short",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+};
+
+const dateFormat = new Intl.DateTimeFormat("en-US", dateOptions);
+
+const dateFormatWithTZ = new Intl.DateTimeFormat("en-US", {
+  ...dateOptions,
+  timeZoneName: "short",
+});
+
 const percentFormat = new Intl.NumberFormat("en-US", {
   style: "percent",
   minimumFractionDigits: 2,
@@ -32,7 +47,7 @@ export const numberWholeFormat = new Intl.NumberFormat("en-US", {
 
 export function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);
-};
+}
 
 export function formatCurrency(
   value: number | null | undefined,
@@ -85,21 +100,17 @@ export function formatPercent(
     : stringValue;
 }
 
-export function formatReportDate(isoDate: string | null | undefined): string {
+export function formatReportDate(
+  isoDate: string | null | undefined,
+  includeTimezone = true,
+): string {
   if (isoDate == null) return "—";
 
-  return reportDateFormat.format(new Date(isoDate)) ?? "—";
-}
+  const date = new Date(isoDate);
+  if (Number.isNaN(date.getTime())) return "—";
 
-export function getFiscalYearFromDate(
-  dateValue: string | null | undefined,
-): number {
-  if (!dateValue) return 0;
-
-  const parsed = new Date(dateValue);
-  if (Number.isNaN(parsed.getTime())) return 0;
-
-  return parsed.getFullYear();
+  const formatter = includeTimezone ? dateFormatWithTZ : dateFormat;
+  return formatter.format(date);
 }
 
 export function getQuarterFromDate(
