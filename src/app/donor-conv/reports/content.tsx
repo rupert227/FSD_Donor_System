@@ -3,7 +3,7 @@
 import ReportsSkeleton from "@/app/donor-conv/reports/skeleton";
 
 import { AppShell } from "@/components/AppShell";
-import { BarChart3, Check, Eye, Info, Loader, RotateCcw } from "lucide-react";
+import { Check, Eye, Info, Loader, RotateCcw } from "lucide-react";
 import { DropdownList, type DropdownOption } from "@/components/prefabs";
 import { Leads } from "@/lib/types";
 import { cn } from "cn";
@@ -14,6 +14,7 @@ import { useEffect, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
 import {
+  type SummaryRow,
   generateSummaryRows,
   renderSummaryValue,
 } from "@/app/donor-conv/reports/utils";
@@ -38,8 +39,16 @@ export default function ReportsPageContent() {
 
   const [applyIsEnabled, setApplyIsEnabled] = useState(true);
   const [canGeneratePDF, setCanGeneratePDF] = useState(true);
+  const [enableReportAnimation, setEnableReportAnimation] = useState(false);
+  const [isApplyingFilters, setIsApplyingFilters] = useState(false);
   const [pageIsReady, setPageIsReady] = useState(false);
+  const [reportAnimationTrigger, setReportAnimationTrigger] = useState(0);
   const [reportIsReady, setReportIsReady] = useState(false);
+
+  const [lastSummaryRows, setLastSummaryRows] = useState<SummaryRow[]>();
+  const [updatedReportsSet, setUpdatedReportsSet] = useState<Set<string>>(
+    new Set(),
+  );
 
   const [reportContent, setReportContent] = useState<Leads.Report>();
 
@@ -54,17 +63,21 @@ export default function ReportsPageContent() {
           `/api/conversion-report?${searchParams.toString()}`,
           { signal: controller.signal },
         );
+
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
+
         const content = (await response.json()) as Leads.Report;
         setReportContent(content);
       } catch (err) {
         if ((err as Error).name === "AbortError") return;
+
         setReportContent(Leads.emptyReport);
       } finally {
         if (!controller.signal.aborted) {
           setApplyIsEnabled(false);
           setPageIsReady(true);
           setReportIsReady(true);
+          setIsApplyingFilters(false);
         }
       }
     };
@@ -113,6 +126,33 @@ export default function ReportsPageContent() {
     selectedFilters.current.year = report.year;
     selectedFilters.current.donorType = report.donorType;
     selectedFilters.current.targetCampaign = report.targetCampaign;
+
+    const columnCount = report.quarterlySummary?.headers?.length ?? 0;
+    const reportsSet = new Set<string>();
+
+    for (let rowIndex = 0; rowIndex < summaryRows.length; rowIndex++) {
+      for (let colIndex = 0; colIndex < columnCount; colIndex++) {
+        const key = `${summaryRows[rowIndex].label}-${colIndex}`;
+
+        if (
+          lastSummaryRows?.[rowIndex].values?.[colIndex] !=
+          summaryRows?.[rowIndex].values?.[colIndex]
+        )
+          reportsSet.add(key);
+      }
+    }
+
+    setLastSummaryRows(
+      summaryRows.map((row) => ({
+        type: row.type,
+        label: row.label,
+        values: row.values ? [...row.values] : row.values,
+      })),
+    );
+
+    setUpdatedReportsSet(reportsSet);
+    setEnableReportAnimation(reportAnimationTrigger >= 1);
+    setReportAnimationTrigger((n) => n + 1);
   }, [report]);
 
   const hasFilterChanges = () => {
@@ -125,6 +165,7 @@ export default function ReportsPageContent() {
   };
 
   const applyFiltersAction = async () => {
+    setIsApplyingFilters(true);
     setReportIsReady(false);
 
     const params = new URLSearchParams(searchParams);
@@ -154,20 +195,17 @@ export default function ReportsPageContent() {
   };
 
   const resetFiltersAction = () => {
-    setYear(undefined);
+    // Reset goes back to the default: the latest year, everything else "All"
+    const latestYear = report.yearOptions?.[0];
+    setYear(latestYear);
     setDonorType(undefined);
     setTargetCampaign(undefined);
 
     selectedFilters.current.donorType = undefined;
-    selectedFilters.current.year = undefined;
+    selectedFilters.current.year = latestYear?.key;
     selectedFilters.current.targetCampaign = undefined;
 
-    setApplyIsEnabled(
-      appliedFilters.current.year != selectedFilters.current.year ||
-        appliedFilters.current.donorType != selectedFilters.current.donorType ||
-        appliedFilters.current.targetCampaign !=
-          selectedFilters.current.targetCampaign,
-    );
+    setApplyIsEnabled(hasFilterChanges());
   };
 
   if (!pageIsReady) {
@@ -182,7 +220,6 @@ export default function ReportsPageContent() {
         <div className="space-y-5">
           <div className="flex justify-between">
             <div className="flex items-center gap-3">
-              <BarChart3 className="text-brand-primary h-10 w-10" />
               <div>
                 <p className="text-text-primary text-[2rem] leading-[1.25] font-bold">
                   Lead Pipeline Report
@@ -206,9 +243,9 @@ export default function ReportsPageContent() {
                   type="button"
                   disabled={!canGeneratePDF || !reportIsReady}
                   onClick={generatePDFAction}
-                  className="border-border-soft text-text-primary enabled:hover:bg-surface-soft-hover bg-surface-white rounded-button disabled:opacity-button-disabled flex h-9 cursor-pointer items-center gap-1 border px-3 py-2 text-[0.75rem] font-medium disabled:cursor-not-allowed"
+                  className="text-surface-white bg-brand-primary rounded-button disabled:opacity-button-disabled flex h-9 cursor-pointer items-center gap-1 px-3 py-2 text-[0.75rem] font-medium enabled:hover:opacity-75 disabled:cursor-not-allowed"
                 >
-                  <Eye className="h-5 w-5" />
+                  <Eye className="text-surface-white h-4 w-4 shrink-0" />
                   Generate PDF
                 </button>
               </div>
@@ -219,10 +256,14 @@ export default function ReportsPageContent() {
               <label className="text-text-secondary text-[0.75rem] font-medium">
                 Year
               </label>
+              {appliedFilters.current.year != selectedFilters.current.year && (
+                <label className="text-brand-danger pl-1 text-[0.6rem] font-medium">
+                  (Unapplied)
+                </label>
+              )}
               <DropdownList
                 label="Select year"
                 selectedKey={year?.key}
-                deselectOption={{ key: undefined, label: "- Deselect -" }}
                 options={report.yearOptions}
                 onChange={(option) => {
                   selectedFilters.current.year = option.key;
@@ -235,10 +276,17 @@ export default function ReportsPageContent() {
               <label className="text-text-secondary text-[0.75rem] font-medium">
                 Donor Type
               </label>
+              {appliedFilters.current.donorType !=
+                selectedFilters.current.donorType && (
+                <label className="text-brand-danger pl-1 text-[0.6rem] font-medium">
+                  (Unapplied)
+                </label>
+              )}
               <DropdownList
-                label="Select donor type"
+                label="All donor types"
                 selectedKey={donorType?.key}
-                deselectOption={{ key: undefined, label: "- Deselect -" }}
+                deselectOption={{ key: undefined, label: "All donor types" }}
+                deselectAsValue
                 options={report.donorTypeOptions}
                 onChange={(option) => {
                   selectedFilters.current.donorType = option.key;
@@ -251,10 +299,17 @@ export default function ReportsPageContent() {
               <label className="text-text-secondary text-[0.75rem] font-medium">
                 Target Campaign
               </label>
+              {appliedFilters.current.targetCampaign !=
+                selectedFilters.current.targetCampaign && (
+                <label className="text-brand-danger pl-1 text-[0.6rem] font-medium">
+                  (Unapplied)
+                </label>
+              )}
               <DropdownList
-                label="Select target campaign"
+                label="All campaigns"
                 selectedKey={targetCampaign?.key}
-                deselectOption={{ key: undefined, label: "- Deselect -" }}
+                deselectOption={{ key: undefined, label: "All campaigns" }}
+                deselectAsValue
                 options={report.targetCampaignOptions}
                 width={14}
                 onChange={(option) => {
@@ -267,23 +322,24 @@ export default function ReportsPageContent() {
             <div className="flex gap-3">
               <button
                 type="button"
-                disabled={!applyIsEnabled || !reportIsReady}
+                disabled={
+                  !applyIsEnabled || isApplyingFilters || !reportIsReady
+                }
                 onClick={applyFiltersAction}
-                className="border-border-soft text-text-primary enabled:hover:bg-surface-soft-hover bg-surface-white rounded-button disabled:opacity-button-disabled flex h-9 cursor-pointer items-center gap-1 border px-3 py-2 text-[0.75rem] disabled:cursor-not-allowed"
+                className="text-surface-white bg-brand-primary rounded-button disabled:opacity-button-disabled flex h-9 cursor-pointer items-center gap-1 px-3 py-2 text-[0.75rem] font-medium enabled:hover:opacity-75 disabled:cursor-not-allowed"
               >
-                <Check className="text-text-secondary h-4 w-4 shrink-0" />
+                <Check className="text-surface-white h-4 w-4 shrink-0" />
                 Apply
               </button>
               <button
                 type="button"
                 onClick={resetFiltersAction}
-                className="border-border-soft text-text-primary hover:bg-surface-soft-hover rounded-button flex h-9 cursor-pointer items-center gap-1 border px-3 py-2 text-[0.75rem]"
+                className="border-border-soft bg-surface-white text-text-primary hover:bg-surface-soft-hover rounded-button flex h-9 cursor-pointer items-center gap-1 border px-3 py-2 text-[0.75rem]"
               >
                 <RotateCcw className="text-text-secondary h-4 w-4 shrink-0" />
-                Reset Filters
+                Reset
               </button>
-
-              {!reportIsReady && (
+              {isApplyingFilters && (
                 <div className="flex items-center justify-center gap-1 overflow-hidden">
                   <Loader className="text-brand-primary h-4 w-4 shrink-0 animate-spin" />
                   <p className="text-text-secondary text-[0.9rem]">
@@ -353,6 +409,9 @@ export default function ReportsPageContent() {
                         </td>
                         {Array.from({ length: columnCount }).map(
                           (_, colIndex) => {
+                            const updated =
+                              enableReportAnimation &&
+                              updatedReportsSet.has(`${row.label}-${colIndex}`);
                             const value = row.values?.[colIndex] ?? undefined;
                             return (
                               <td
@@ -364,9 +423,18 @@ export default function ReportsPageContent() {
                                     : "bg-report-footer-background font-medium",
                                 )}
                               >
-                                {isSection
-                                  ? ""
-                                  : renderSummaryValue(row, value)}
+                                <span
+                                  key={
+                                    updated
+                                      ? `${row.label}-${colIndex}-${reportAnimationTrigger}`
+                                      : `${row.label}-${colIndex}`
+                                  }
+                                  className={cn(updated && "report-bg-out")}
+                                >
+                                  {isSection
+                                    ? ""
+                                    : renderSummaryValue(row, value)}
+                                </span>
                               </td>
                             );
                           },

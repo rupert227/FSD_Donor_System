@@ -10,7 +10,7 @@ const peso = new Intl.NumberFormat("en-PH", { style: "currency", currency: "PHP"
 
 // Job title to use when an officer has no job_title of their own, taken from
 // their account role.
-const roleTitles: Partial<Record<UserRoleEnum, string>> = {
+export const roleTitles: Partial<Record<UserRoleEnum, string>> = {
   "Conversion Officer": "Donor Conversion Officer",
   "Retention Officer": "Donor Retention Officer",
   "Donor Care Officer": "Donor Care Officer",
@@ -87,20 +87,24 @@ export function formatLetterDate(iso: string): string {
   });
 }
 
-// A file name for the proposal, like "Proposal_Ayala_Foundation_2026.pdf".
+// A file name like "Proposal_Ayala_Foundation_2026.pdf" (prefix, name, year).
 // Accents and symbols are dropped so the name is safe on any system.
-export function proposalFileName(prospectName: string, isoDate: string): string {
-  const name = prospectName
+export function letterFileName(prefix: string, name: string, isoDate: string): string {
+  const safeName = name
     .normalize("NFKD")
     .replace(/[̀-ͯ]/g, "")
     .replace(/[^A-Za-z0-9]+/g, "_")
     .replace(/^_+|_+$/g, "");
   const year = isoDate.slice(0, 4);
   return (
-    ["Proposal", name, /^\d{4}$/.test(year) ? year : ""]
+    [prefix, safeName, /^\d{4}$/.test(year) ? year : ""]
       .filter(Boolean)
       .join("_") + ".pdf"
   );
+}
+
+export function proposalFileName(prospectName: string, isoDate: string): string {
+  return letterFileName("Proposal", prospectName, isoDate);
 }
 
 // Lists the [prompts] and {placeholders} still in the letter text, each once,

@@ -19,7 +19,15 @@ export type MonthEnum =
 
 export type RecordStatusEnum = 'Active' | 'Inactive' | 'Archived'
 
-export type DonorTypeEnum = 'individual' | 'corporate' | 'community' | 'international'
+export type DonorTypeEnum =
+  | 'Individual'
+  | 'Corporate'
+  | 'Community'
+  | 'International'
+  | 'individual'
+  | 'corporate'
+  | 'community'
+  | 'international'
 
 export type LeadSourceOriginEnum =
   | 'Referral'
@@ -65,13 +73,12 @@ export type SourceOfFundsEnum =
 export type PaymentMethodEnum =
   | 'Bank Transfer'
   | 'Check Payment'
-  | 'Direct Deposit'
   | 'Cash'
 
 export type TreasuryClearanceStatusEnum =
   | 'Receipt Verification'
   | 'Certificate Creation'
-  | 'Dispatch Prepared'
+  | 'Dispatch Preparation'
   | 'Transaction Finalized'
 
 export type DeliveryPreferenceEnum =
@@ -89,6 +96,8 @@ export type UserRoleEnum =
 export type AccountStatusEnum = 'Active' | 'Suspended'
 
 export type ProposalStatusEnum = 'Generated' | 'Sent'
+
+export type RenewalStatusEnum = 'Generated' | 'Sent'
 
 // 1. lead_prospects
 export interface LeadProspect {
@@ -157,6 +166,7 @@ export interface Transaction {
   treasury_clearance_status: TreasuryClearanceStatusEnum
   deposit_clearance_date: string | null
   fulfillment_date: string | null
+  notes: string | null
   created_at: string
   updated_at: string
 }
@@ -199,6 +209,27 @@ export interface Proposal {
   signatory_title: string | null
   letter_text: string
   status: ProposalStatusEnum
+  delivery_preference: DeliveryPreferenceEnum | null
+  dispatched_at: string | null
+  email_subject: string | null
+  email_body: string | null
+  created_by: number | null
+  file_path: string | null
+  created_at: string
+  updated_at: string
+}
+
+// 6b. renewals
+export interface Renewal {
+  id: number
+  donor_id: number
+  template_id: string
+  letter_date: string
+  signatory_name: string
+  signatory_title: string | null
+  letter_text: string
+  renewal_amount: number | null
+  status: RenewalStatusEnum
   delivery_preference: DeliveryPreferenceEnum | null
   dispatched_at: string | null
   email_subject: string | null

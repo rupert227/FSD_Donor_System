@@ -42,6 +42,8 @@ type LetterPreviewProps = {
   // then call onTextSelected so the parent can clear the request.
   selectText?: string | null;
   onTextSelected?: () => void;
+  // Shown on the empty sheet (no text yet). Defaults to the proposal wording.
+  emptyMessage?: string;
 };
 
 // Matches **bold text**, [prompts for the officer] and {placeholders}.
@@ -81,6 +83,7 @@ export function LetterPreview({
   toolbarTrailing,
   selectText,
   onTextSelected,
+  emptyMessage = "Search and select a prospect on the left to preview their proposal letter.",
 }: LetterPreviewProps) {
   const editing = onTextChange !== undefined;
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -321,9 +324,7 @@ export function LetterPreview({
                   ))
                 ) : (
                   <div className="flex flex-col items-center justify-center py-28 text-center text-gray-400 select-none">
-                    <p className="text-sm font-medium text-[#757070]">
-                      Search and select a prospect on the left to preview their proposal letter.
-                    </p>
+                    <p className="text-sm font-medium text-[#757070]">{emptyMessage}</p>
                   </div>
                 )}
               </div>

@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient as createServerSupabase } from "@/lib/supabase/server";
-import { createClient as createSupabaseClient } from "@supabase/supabase-js";
+import { isPendingReceiptNo } from "@/lib/transactions/constants";
 import type {
   DonorTenureEnum,
   DonorTypeEnum,
@@ -93,30 +93,20 @@ export interface DonorOutreachItem {
 }
 
 /**
- * Creates an admin Supabase client using the service role key for
- * reliable server-side persistence when session cookies are unavailable.
- */
-function getAdminSupabase() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
-  const serviceKey =
-    process.env.SUPABASE_SERVICE_ROLE_KEY ||
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
-  return createSupabaseClient(url, serviceKey);
-}
-
-/**
- * Get Supabase client - uses authenticated server client first, falling back to admin client.
+ * The signed-in user's Supabase client. There is no admin fallback: without a
+ * session the database's access rules (RLS) apply and nothing is read or written.
  */
 async function getSupabase() {
-  try {
-    const client = await createServerSupabase();
-    const { data } = await client.auth.getSession();
-    if (data?.session) return client;
-  } catch {
-    // Session unavailable or running in cookie-less environment
-  }
-  return getAdminSupabase();
+  return createServerSupabase();
 }
+
+const REQUIRED_MESSAGE = "Fill in all fields marked with *.";
+
+/** Today's date in Manila (YYYY-MM-DD), not UTC, so early-morning entries get the right day. */
+function manilaToday(): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila" }).format(new Date());
+}
+const blank = (value: string | null | undefined) => !String(value ?? "").trim();
 
 function mapDbToDonorDetail(row: Record<string, any>): DonorDetail {
   return {
@@ -132,10 +122,12 @@ function mapDbToDonorDetail(row: Record<string, any>): DonorDetail {
     target_campaign: row.target_campaign || "Health and Disaster Relief",
     engagement_status: row.engagement_status || "Uncontacted",
     donor_tenure: row.donor_tenure || "New Renewal",
-    assigned_officer: row.assigned_officer || "Officer J. Reyes",
+    assigned_officer: row.assigned_officer || "",
     cod_requested: Boolean(row.cod_requested || false),
     last_contact_date: row.last_contact_date ?? null,
     target_followup_date: row.target_followup_date ?? null,
+    created_at: row.created_at ?? undefined,
+    updated_at: row.updated_at ?? undefined,
   };
 }
 
@@ -199,25 +191,30 @@ export async function createDonor(
   input: CreateDonorInput
 ): Promise<{ success: boolean; data?: DonorDetail; error?: string }> {
   try {
-    if (!input.donorName?.trim()) {
-      return { success: false, error: "Donor Name is required" };
-    }
-    if (!input.primaryContactPerson?.trim()) {
-      return { success: false, error: "Primary Contact Person is required" };
+    // Street and city are both required: receipts and certificates are mailed there
+    const hasSplitAddress = input.streetAddress !== undefined || input.cityProvince !== undefined;
+    if (
+      [
+        input.donorName,
+        input.donorType,
+        input.primaryContactPerson,
+        input.emailAddress,
+        input.mobileNumber,
+        input.targetCampaign,
+        input.assignedOfficer,
+      ].some(blank) ||
+      (hasSplitAddress
+        ? blank(input.streetAddress) || blank(input.cityProvince)
+        : blank(input.deliveryAddress))
+    ) {
+      return { success: false, error: REQUIRED_MESSAGE };
     }
 
-    const resolvedAddress =
-      input.deliveryAddress?.trim() ||
-      [input.streetAddress?.trim(), input.cityProvince?.trim()]
-        .filter(Boolean)
-        .join(", ") ||
-      "";
+    const resolvedAddress = hasSplitAddress
+      ? `${input.streetAddress!.trim()}, ${input.cityProvince!.trim()}`
+      : input.deliveryAddress!.trim();
 
-    if (!resolvedAddress) {
-      return { success: false, error: "Delivery address is required" };
-    }
-
-    const rawType = (input.donorType || "corporate").toLowerCase();
+    const rawType = input.donorType.toLowerCase();
     const titleType = rawType.charAt(0).toUpperCase() + rawType.slice(1);
 
     const payload: Record<string, any> = {
@@ -232,7 +229,7 @@ export async function createDonor(
       target_campaign: input.targetCampaign,
       engagement_status: input.engagementStatus || "Uncontacted",
       donor_tenure: input.donorTenure || "New Renewal",
-      assigned_officer: input.assignedOfficer || "Officer J. Reyes",
+      assigned_officer: input.assignedOfficer,
       last_contact_date: input.lastContactDate || null,
       target_followup_date: input.targetFollowupDate || null,
     };
@@ -293,6 +290,25 @@ export async function updateDonor(
     return { success: false, error: "Invalid donor ID" };
   }
 
+  // A required field that is sent must not be empty (a partial update, such as a
+  // status change, leaves the other fields out and keeps them as they are).
+  const sentBlank = (value: string | null | undefined) => value !== undefined && blank(value);
+  const addressSent = input.streetAddress !== undefined || input.cityProvince !== undefined;
+  if (
+    [
+      input.donorName,
+      input.donorType,
+      input.primaryContactPerson,
+      input.emailAddress,
+      input.mobileNumber,
+      input.targetCampaign,
+      input.assignedOfficer,
+    ].some(sentBlank) ||
+    (addressSent && (blank(input.streetAddress) || blank(input.cityProvince)))
+  ) {
+    return { success: false, error: REQUIRED_MESSAGE };
+  }
+
   try {
     const payload: Record<string, any> = {};
     if (input.donorName !== undefined) payload.donor_name = input.donorName.trim();
@@ -309,13 +325,10 @@ export async function updateDonor(
     if (input.mobileNumber !== undefined)
       payload.mobile_number = input.mobileNumber.trim();
     if (input.taxId !== undefined) payload.tax_id = input.taxId.trim() || null;
-    if (input.deliveryAddress !== undefined || input.streetAddress !== undefined || input.cityProvince !== undefined) {
-      const addr =
-        input.deliveryAddress?.trim() ||
-        [input.streetAddress?.trim(), input.cityProvince?.trim()]
-          .filter(Boolean)
-          .join(", ");
-      if (addr) payload.delivery_address = addr;
+    if (addressSent) {
+      payload.delivery_address = `${input.streetAddress!.trim()}, ${input.cityProvince!.trim()}`;
+    } else if (input.deliveryAddress?.trim()) {
+      payload.delivery_address = input.deliveryAddress.trim();
     }
     if (input.taxCertificateRequested !== undefined) {
       payload.cod_requested = input.taxCertificateRequested;
@@ -399,7 +412,10 @@ export async function getDonorRenewals(
     if (!error && data && data.length > 0) {
       return data.map((t: any) => ({
         id: Number(t.id),
-        officialReceiptNo: t.official_receipt_no || `OR-${t.id}`,
+        // Blank until Treasury issues the real number (never a made-up one)
+        officialReceiptNo: isPendingReceiptNo(t.official_receipt_no)
+          ? ""
+          : (t.official_receipt_no ?? ""),
         campaignName: t.campaign_name || "General Fund",
         amountPledged: Number(t.amount_pledge) || 0,
         amountCollected: Number(t.amount_collected) || 0,
@@ -483,29 +499,41 @@ export async function recordDonorOutreach(
     return { success: false, error: "Invalid donor ID" };
   }
 
+  if (!data.notes.trim()) {
+    return { success: false, error: "Enter the outreach notes." };
+  }
+
+  // Supabase reports a failed write in the result instead of throwing, so every
+  // result is checked: staff are only told it worked once both writes are saved.
   try {
     const supabase = await getSupabase();
-    const today = new Date().toISOString().split("T")[0];
+    const today = manilaToday();
 
-    // 1. Insert into persistent donor_outreach_activities table
-    try {
-      await supabase.from("donor_outreach_activities").insert({
-        donor_id: numericId,
-        status: data.status,
-        followup_date: data.followupDate || null,
-        notes: data.notes || "",
-        author_officer: data.authorOfficer || "System Admin",
-      });
-    } catch (insertErr) {
-      console.warn("Failed to insert into donor_outreach_activities:", insertErr);
-    }
-
-    // 2. Update donor_profiles status and followup dates
-    await updateDonor(numericId, {
+    // 1. The donor's status, follow-up and last contact date
+    const updated = await updateDonor(numericId, {
       engagementStatus: data.status,
       targetFollowupDate: data.followupDate || null,
       lastContactDate: today,
     });
+    if (!updated.success) {
+      return { success: false, error: updated.error || "The donor was not updated." };
+    }
+
+    // 2. The History entry
+    const { error: insertError } = await supabase.from("donor_outreach_activities").insert({
+      donor_id: numericId,
+      status: data.status,
+      followup_date: data.followupDate || null,
+      notes: data.notes.trim(),
+      author_officer: data.authorOfficer || "System Admin",
+    });
+    if (insertError) {
+      console.error("Failed to insert into donor_outreach_activities:", insertError.message);
+      return {
+        success: false,
+        error: `The donor was updated, but the History entry wasn't saved: ${insertError.message}`,
+      };
+    }
 
     revalidatePath("/donor-retn/donors");
     return { success: true };

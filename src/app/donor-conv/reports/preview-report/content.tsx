@@ -12,6 +12,7 @@ import { getNavbarPreset, moduleName } from "@/app/donor-conv/struct";
 import { useDocumentTitle } from "@/components/Navbar";
 import { useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { useUserDetails } from "@/lib/user-details";
 
 import {
   generateSummaryRows,
@@ -45,8 +46,8 @@ export default function PreviewReportPageContent() {
   const report = reportContent ?? Leads.emptyReport;
 
   const yearLabel =
-    report.yearOptions?.find((option) => option.key == report.year)
-      ?.label ?? "All";
+    report.yearOptions?.find((option) => option.key == report.year)?.label ??
+    "All";
 
   const donorTypeLabel =
     report.donorTypeOptions?.find((option) => option.key == report.donorType)
@@ -59,12 +60,7 @@ export default function PreviewReportPageContent() {
 
   const summaryRows = generateSummaryRows(report);
 
-  // TODO: Replace with actual logged in profile details.
-  const userProfile = {
-    displayName: "Display Name",
-    email: "profile@gmail.com",
-    description: "Profile role and description",
-  };
+  const { details: userDetails } = useUserDetails();
 
   const backToReportsAction = () => {
     setCanReturnToReports(false);
@@ -95,21 +91,20 @@ export default function PreviewReportPageContent() {
               onClick={backToReportsAction}
               className="border-border-soft text-text-primary enabled:hover:bg-surface-soft-hover bg-surface-white rounded-button disabled:opacity-button-disabled flex h-9 cursor-pointer items-center gap-1 border px-3 py-2 text-[0.75rem] font-medium disabled:cursor-not-allowed"
             >
-              <ChevronLeft className="h-5 w-5" />
+              <ChevronLeft className="h-4 w-4 shrink-0" />
               Back to Reports
             </button>
             <button
               type="button"
               disabled={!reportIsReady}
               onClick={downloadPDFAction}
-              className="border-brand-primary bg-brand-primary text-surface-white rounded-button disabled:opacity-button-disabled inline-flex cursor-pointer items-center gap-2 border px-3 py-2 text-[0.75rem] font-medium enabled:hover:opacity-80 disabled:cursor-not-allowed"
+              className="text-surface-white bg-brand-primary rounded-button disabled:opacity-button-disabled flex h-9 cursor-pointer items-center gap-1 px-3 py-2 text-[0.75rem] font-medium enabled:hover:opacity-75 disabled:cursor-not-allowed"
             >
-              <Download className="h-5 w-5" />
+              <Download className="text-surface-white h-4 w-4 shrink-0" />
               Download PDF
             </button>
           </div>
         </div>
-
         {!reportIsReady ? (
           <div className="flex flex-1">
             <LoadingScreen label="Generating PDF Report" />
@@ -147,9 +142,7 @@ export default function PreviewReportPageContent() {
                     <div className="flex text-[12pt]">
                       <div className="flex gap-4">
                         <div className="flex gap-2">
-                          <p className="text-brand-primary font-bold">
-                            YEAR:
-                          </p>
+                          <p className="text-brand-primary font-bold">YEAR:</p>
                           <p className="text-text-primary font-medium">
                             {yearLabel}
                           </p>
@@ -264,17 +257,17 @@ export default function PreviewReportPageContent() {
                   )}
                 </div>
                 <div className="mt-10 w-[35%]">
-                  <p className="text-brand-primary mb-2 text-[10pt] font-bold">
+                  <p className="text-brand-primary text-[10pt] font-bold">
                     PREPARED BY:
                   </p>
-                  <p className="text-text-primary text-[12pt] font-semibold">
-                    {userProfile.displayName}
+                  <p className="text-text-primary text-[12pt] font-medium">
+                    {userDetails?.officerName ?? "—"}
                   </p>
-                  <p className="text-text-muted pb-1 text-[10pt] border-text-primary border-b-[1.5px]">
-                    {userProfile.email}
+                  <p className="text-text-muted border-text-primary border-b-[1.5px] pb-1 text-[10pt]">
+                    {userDetails?.email ?? "—"}
                   </p>
                   <p className="text-text-secondary pt-1 text-[10pt]">
-                    {userProfile.description}
+                    {userDetails?.role ?? "—"}
                   </p>
                 </div>
                 <p className="text-text-secondary border-text-muted mt-8 border-t-[1.75px] pt-2 text-right text-[11pt]">

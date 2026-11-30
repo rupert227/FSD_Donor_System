@@ -8,6 +8,7 @@ import { AppShell } from "@/components/AppShell";
 import { getNavbarPreset, moduleName } from "@/app/donor-conv/struct";
 import { useDocumentTitle } from "@/components/Navbar";
 import { useUserRole } from "@/lib/use-user-role";
+import { useOfficerNames } from "@/lib/use-officer-names";
 
 const pageName = "Add Prospect";
 import {
@@ -34,23 +35,19 @@ const TARGET_CAMPAIGN_OPTIONS = [
   "At-Risk Restorative Justice",
   "Institute for Stewardship",
 ];
-const PIPELINE_STATUS_OPTIONS = [
-  "New Lead",
-  "Under Research",
-  "Outreach Started",
-  "Proposal Sent",
-  "Secured Donor",
-];
-const ASSIGNED_OFFICER_OPTIONS = [
-  "Officer J. Reyes",
-  "Officer A. Tan",
-  "Officer M. Cruz",
-];
+// A new prospect starts in one of the early stages. "Proposal Sent" needs a
+// generated proposal and "Secured Donor" goes through Mark as secured, so both
+// are reached later from Edit Prospect or the Pipeline Board.
+const PIPELINE_STATUS_OPTIONS = ["New Lead", "Under Research", "Outreach Started"];
+
+// Red outline on a required dropdown left empty after Save was pressed
+const MISSING_CLS = "!border-[#b42318]";
 
 function AddProspectForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { role, officerName, canWriteModule } = useUserRole();
+  const officerOptions = useOfficerNames("Conversion Officer");
   const canWrite = canWriteModule("donor-conv");
   const fromParam = searchParams.get("from");
   const returnUrl =
@@ -106,7 +103,7 @@ function AddProspectForm() {
     targetAmount: "",
     pipelineStatus: "New Lead",
     probability: "",
-    assignedOfficer: "Officer J. Reyes",
+    assignedOfficer: "",
     followupDate: "",
     actionPlan: "",
   });
@@ -132,21 +129,30 @@ function AddProspectForm() {
     setFormData((prev) => ({ ...prev, [name]: value }));
   };
 
+  // A Conversion Officer adding a prospect owns it; anyone else picks an officer
+  // (the first one is preselected).
   useEffect(() => {
-    if (officerName) {
-      const matched = ASSIGNED_OFFICER_OPTIONS.find((opt) =>
-        officerName.toLowerCase().includes(opt.replace("Officer ", "").toLowerCase()) ||
-        opt.toLowerCase().includes(officerName.toLowerCase())
-      );
-      setFormData((prev) => ({ ...prev, assignedOfficer: matched || officerName }));
-    }
-  }, [officerName]);
+    if (officerOptions.length === 0) return;
+    setFormData((prev) => {
+      if (prev.assignedOfficer) return prev;
+      const mine = officerName && officerOptions.includes(officerName) ? officerName : null;
+      return { ...prev, assignedOfficer: mine ?? officerOptions[0] };
+    });
+  }, [officerName, officerOptions]);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [showMissing, setShowMissing] = useState(false);
+  const missingCls = (value: string) => (showMissing && !value ? MISSING_CLS : undefined);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    // The dropdowns aren't native inputs, so the browser can't check them
+    if (!formData.donorType || !formData.leadSource || !formData.targetCampaign || !formData.assignedOfficer) {
+      setShowMissing(true);
+      setErrorMessage("Fill in all fields marked with *.");
+      return;
+    }
     setIsSubmitting(true);
     setErrorMessage(null);
     try {
@@ -261,6 +267,7 @@ function AddProspectForm() {
                     }
                     options={DONOR_TYPE_OPTIONS}
                     placeholder="Select donor type"
+                    triggerClassName={missingCls(formData.donorType)}
                   />
                 </div>
 
@@ -275,6 +282,7 @@ function AddProspectForm() {
                     }
                     options={LEAD_SOURCE_OPTIONS}
                     placeholder="Select source origin"
+                    triggerClassName={missingCls(formData.leadSource)}
                   />
                 </div>
               </div>
@@ -331,7 +339,7 @@ function AddProspectForm() {
 
                 <div className="min-w-0">
                   <label className="block text-[0.65625rem] font-medium text-[#5c5757] mb-0.5">
-                    Mobile / Landline Number <span className="text-[#b42318]">*</span>
+                    Mobile / Phone Number <span className="text-[#b42318]">*</span>
                   </label>
                   <input
                     type="tel"
@@ -391,6 +399,7 @@ function AddProspectForm() {
                     }
                     options={TARGET_CAMPAIGN_OPTIONS}
                     placeholder="Select target campaign"
+                    triggerClassName={missingCls(formData.targetCampaign)}
                   />
                 </div>
 
@@ -439,15 +448,16 @@ function AddProspectForm() {
 
                 <div className="min-w-0">
                   <label className="block text-[0.65625rem] font-medium text-[#5c5757] mb-0.5">
-                    Assigned Officer <span className="text-[#b42318]">*</span>
+                    c/o (Specialist) <span className="text-[#b42318]">*</span>
                   </label>
                   <ProspectSelectMenu
                     value={formData.assignedOfficer}
                     onChange={(val) =>
                       setFormData((prev) => ({ ...prev, assignedOfficer: val }))
                     }
-                    options={ASSIGNED_OFFICER_OPTIONS}
+                    options={officerOptions}
                     placeholder="Select officer"
+                    triggerClassName={missingCls(formData.assignedOfficer)}
                     direction="up"
                   />
                 </div>

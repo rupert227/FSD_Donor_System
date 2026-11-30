@@ -3,7 +3,11 @@ create or replace function public.conversion_report (
   p_donor_type donor_type_enum default null,
   p_target_campaign target_campaign_enum default null
 ) RETURNS JSONB LANGUAGE SQL as $$
-WITH options AS (
+-- With no year picked, show the latest year (not all years combined)
+WITH pr AS (
+  SELECT COALESCE(p_year, (SELECT MAX(EXTRACT(YEAR FROM created_at))::INTEGER FROM lead_prospects WHERE created_at <= NOW()), EXTRACT(YEAR FROM NOW())::INTEGER) AS year
+),
+options AS (
   SELECT
     COALESCE((SELECT jsonb_agg(jsonb_build_object('key', y::TEXT, 'label', y::TEXT) ORDER BY y DESC) FROM (SELECT DISTINCT EXTRACT(YEAR FROM created_at)::INTEGER AS y FROM lead_prospects) years), '[]'::JSONB) AS year_options,
     COALESCE((SELECT jsonb_agg(jsonb_build_object('key', d, 'label', d) ORDER BY d) FROM (SELECT DISTINCT donor_type::TEXT AS d FROM lead_prospects) donors), '[]'::JSONB) AS donor_type_options,
@@ -12,7 +16,7 @@ WITH options AS (
 filtered AS (
   SELECT *, EXTRACT(QUARTER FROM created_at)::INTEGER AS quarter
   FROM lead_prospects
-  WHERE (p_year IS NULL OR EXTRACT(YEAR FROM created_at)::INTEGER = p_year)
+  WHERE ((SELECT year FROM pr) IS NULL OR EXTRACT(YEAR FROM created_at)::INTEGER = (SELECT year FROM pr))
     AND (p_donor_type IS NULL OR donor_type = p_donor_type)
     AND (p_target_campaign IS NULL OR target_campaign = p_target_campaign)
 ),
@@ -27,7 +31,7 @@ agg AS (
     COUNT(*) FILTER (WHERE regexp_replace(lower(lead_source_origin::TEXT), '[^a-z]', '', 'g') = 'referral') AS referral,
     COUNT(*) FILTER (WHERE regexp_replace(lower(lead_source_origin::TEXT), '[^a-z]', '', 'g') = 'research') AS research,
     COUNT(*) FILTER (WHERE regexp_replace(lower(lead_source_origin::TEXT), '[^a-z]', '', 'g') = 'booths') AS booths,
-    COUNT(*) FILTER (WHERE regexp_replace(lower(lead_source_origin::TEXT), '[^a-z]', '', 'g') = 'callortext') AS call_or_text,
+    COUNT(*) FILTER (WHERE regexp_replace(lower(lead_source_origin::TEXT), '[^a-z]', '', 'g') IN ('callortext', 'directcall')) AS call_or_text,
     COUNT(*) FILTER (WHERE regexp_replace(lower(lead_source_origin::TEXT), '[^a-z]', '', 'g') = 'walkin') AS walk_in,
     COUNT(*) FILTER (WHERE regexp_replace(lower(pipeline_status::TEXT), '[^a-z]', '', 'g') = 'newlead') AS new_lead,
     COUNT(*) FILTER (WHERE regexp_replace(lower(pipeline_status::TEXT), '[^a-z]', '', 'g') = 'underresearch') AS under_research,
@@ -73,7 +77,7 @@ summary AS (
 )
 SELECT jsonb_build_object(
   'timestamp', to_char(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
-  'year', p_year::TEXT,
+  'year', (SELECT year FROM pr)::TEXT,
   'donorType', p_donor_type::TEXT,
   'targetCampaign', p_target_campaign::TEXT,
   'yearOptions', o.year_options,

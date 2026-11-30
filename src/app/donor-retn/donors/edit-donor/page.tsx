@@ -9,6 +9,7 @@ import { cn } from "cn";
 import { getNavbarPreset, moduleName } from "@/app/donor-retn/struct";
 import { useDocumentTitle } from "@/components/Navbar";
 import { useUserRole } from "@/lib/use-user-role";
+import { useOfficerNames } from "@/lib/use-officer-names";
 import {
   ProspectDatePicker,
   ProspectSelectMenu,
@@ -24,6 +25,12 @@ import {
   type DonorOutreachItem,
 } from "@/lib/donors/actions";
 import { showToast, setPendingToast } from "@/lib/toast";
+import { STAGE_LABELS } from "@/lib/transactions/constants";
+import {
+  OUTREACH_HEADER_MAX,
+  encodeOutreachNotes,
+  parseOutreachNotes,
+} from "@/lib/outreach-notes";
 import type {
   DonorTenureEnum,
   EngagementStatusEnum,
@@ -87,11 +94,6 @@ const DONOR_TENURE_OPTIONS: DonorTenureEnum[] = [
   "3+ Years Loyal",
 ];
 
-const ASSIGNED_OFFICER_OPTIONS = [
-  "Officer J. Reyes",
-  "Officer A. Tan",
-  "Officer M. Cruz",
-];
 
 function getRecordInterval(index: number, records: DonorOutreachItem[]): string {
   if (index === records.length - 1) {
@@ -135,6 +137,7 @@ function formatFollowupDisplay(val?: string | null) {
 function EditDonorForm() {
   const router = useRouter();
   const { role, officerName, canWriteModule } = useUserRole();
+  const officerOptions = useOfficerNames("Retention Officer");
   const canWrite = canWriteModule("donor-retn");
   const searchParams = useSearchParams();
   const idParam = searchParams.get("id");
@@ -184,7 +187,7 @@ function EditDonorForm() {
     targetCampaign: "Health and Disaster Relief" as TargetCampaignEnum,
     engagementStatus: "Uncontacted" as EngagementStatusEnum,
     donorTenure: "New Renewal" as DonorTenureEnum,
-    assignedOfficer: "Officer J. Reyes",
+    assignedOfficer: "",
     targetFollowupDate: "",
     lastContactDate: "",
   });
@@ -199,6 +202,7 @@ function EditDonorForm() {
   const [isOutreachModalExiting, setIsOutreachModalExiting] = useState(false);
   const [modalStatus, setModalStatus] = useState<EngagementStatusEnum>("Followed-up");
   const [modalFollowupDate, setModalFollowupDate] = useState("");
+  const [modalHeader, setModalHeader] = useState("");
   const [modalNotes, setModalNotes] = useState("");
   const [isSavingOutreach, setIsSavingOutreach] = useState(false);
 
@@ -221,6 +225,19 @@ function EditDonorForm() {
       setIsActivityDetailExiting(false);
     }, 160);
   }, []);
+
+  // Escape closes the open modal. A dropdown inside the modal that handles
+  // Escape itself calls preventDefault, so the first press only closes that.
+  useEffect(() => {
+    if (!isTrackOutreachOpen && !selectedActivity) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (selectedActivity) closeActivityDetailModal();
+      else closeOutreachModal();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isTrackOutreachOpen, selectedActivity, closeOutreachModal, closeActivityDetailModal]);
 
   const [isSaving, setIsSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -281,7 +298,7 @@ function EditDonorForm() {
           targetCampaign: donor.target_campaign || "Health and Disaster Relief",
           engagementStatus: donor.engagement_status || "Uncontacted",
           donorTenure: donor.donor_tenure || "New Renewal",
-          assignedOfficer: donor.assigned_officer || "Officer J. Reyes",
+          assignedOfficer: donor.assigned_officer || "",
           targetFollowupDate: donor.target_followup_date || "",
           lastContactDate: donor.last_contact_date || "",
         });
@@ -313,9 +330,32 @@ function EditDonorForm() {
     setFormData((prev) => ({ ...prev, [name]: value }));
   };
 
+  // Required fields. Their asterisk only shows once a field is emptied, and Save
+  // stops with a message below the form while any is empty.
+  const isBlank = (value: string | null | undefined) => !String(value ?? "").trim();
+  const requiredMark = (value: string | null | undefined) =>
+    isBlank(value) ? <span className="text-[#b42318]"> *</span> : null;
+  const requiredMissing = () =>
+    [
+      formData.donorName,
+      formData.donorType,
+      formData.primaryContactPerson,
+      formData.emailAddress,
+      formData.mobileNumber,
+      formData.streetAddress,
+      formData.cityProvince,
+      formData.targetCampaign,
+      formData.engagementStatus,
+      formData.assignedOfficer,
+    ].some(isBlank);
+
   const handleSaveForm = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!donorId) return;
+    if (requiredMissing()) {
+      setErrorMessage("Fill in all fields marked with *.");
+      return;
+    }
 
     setIsSaving(true);
     setErrorMessage(null);
@@ -375,72 +415,105 @@ function EditDonorForm() {
         officerName ||
         formData.assignedOfficer;
 
+      const storedNotes = encodeOutreachNotes(modalHeader, modalNotes);
       const res = await recordDonorOutreach(donorId, {
         status: modalStatus,
         followupDate: modalFollowupDate || undefined,
-        notes: modalNotes,
+        notes: storedNotes,
         authorOfficer: effectiveAuthor,
       });
 
       if (res.success) {
-        const newRecord: DonorOutreachItem = {
-          id: `outreach-${Date.now()}`,
-          dateTime: new Date().toLocaleString("en-US", {
-            month: "2-digit",
-            day: "2-digit",
-            year: "numeric",
-            hour: "2-digit",
-            minute: "2-digit",
-          }),
-          status: modalStatus,
-          followupDate: modalFollowupDate,
-          notes: modalNotes,
-          authorOfficer: effectiveAuthor,
-        };
-
-        setOutreachRecords((prev) => [newRecord, ...prev]);
-        setFormData((prev) => ({
-          ...prev,
-          engagementStatus: modalStatus,
-          targetFollowupDate: modalFollowupDate || prev.targetFollowupDate,
-          lastContactDate: new Date().toISOString().split("T")[0],
-        }));
-
+        await reloadAfterOutreach(modalStatus, modalFollowupDate || null);
         showToast({
           title: "Outreach Logged",
           message: "Stewardship touchpoint recorded successfully.",
           type: "success",
         });
+        setModalHeader("");
+        setModalNotes("");
 
         closeOutreachModal();
       } else {
-        alert(res.error || "Failed to record outreach");
+        showToast({
+          title: "Could not save",
+          message: res.error || "The outreach was not recorded.",
+          type: "error",
+        });
       }
     } catch (err: any) {
-      alert(err.message || "An error occurred");
+      showToast({
+        title: "Could not save",
+        message: err.message || "Something went wrong while recording the outreach.",
+        type: "error",
+      });
     } finally {
       setIsSavingOutreach(false);
     }
   };
 
+  // After an outreach is saved: History shows the saved rows, and the status and
+  // dates match what was stored.
+  const reloadAfterOutreach = async (
+    status: EngagementStatusEnum,
+    followupDate: string | null,
+  ) => {
+    if (!donorId) return;
+    setOutreachRecords(await getDonorOutreachActivities(donorId));
+    setFormData((prev) => ({
+      ...prev,
+      engagementStatus: status,
+      targetFollowupDate: followupDate ?? "",
+      lastContactDate: new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila" }).format(
+        new Date(),
+      ),
+    }));
+  };
+
+  // Mark as recommitted asks first, like Mark as secured on a prospect. It is saved
+  // as an outreach entry, so it shows in History, and Donor Care is notified to
+  // record the renewal gift (database trigger).
+  const [isRecommitModalOpen, setIsRecommitModalOpen] = useState(false);
+  const [isRecommitting, setIsRecommitting] = useState(false);
+
   const handleMarkAsRecommitted = async () => {
-    if (!donorId || formData.engagementStatus === "Recommitted") return;
-
+    if (!donorId || formData.engagementStatus === "Recommitted" || isRecommitting) return;
+    setIsRecommitting(true);
     try {
-      const res = await updateDonor(donorId, {
-        engagementStatus: "Recommitted",
+      const res = await recordDonorOutreach(donorId, {
+        status: "Recommitted",
+        notes: encodeOutreachNotes(
+          "Marked as recommitted",
+          "The donor recommitted for this renewal cycle. Donor Care was notified to record the renewal gift.",
+        ),
+        authorOfficer:
+          (role === "System Administrator" ? "System Admin" : null) ||
+          officerName ||
+          formData.assignedOfficer,
       });
-
-      if (res.success) {
-        setFormData((prev) => ({ ...prev, engagementStatus: "Recommitted" }));
+      if (!res.success) {
         showToast({
-          title: "Donor Recommitted",
-          message: `${formData.donorName} has been marked as Recommitted for this renewal cycle!`,
-          type: "success",
+          title: "Could not save",
+          message: res.error || "The donor was not marked as recommitted.",
+          type: "error",
         });
+        return;
       }
-    } catch (err) {
-      console.error(err);
+      await reloadAfterOutreach("Recommitted", null);
+      setIsRecommitModalOpen(false);
+      showToast({
+        title: "Donor Recommitted",
+        message: `${formData.donorName} was marked as recommitted, and Donor Care was notified to record the renewal gift.`,
+        type: "success",
+      });
+    } catch (err: unknown) {
+      showToast({
+        title: "Could not save",
+        message: (err instanceof Error && err.message) || "Something went wrong.",
+        type: "error",
+      });
+    } finally {
+      setIsRecommitting(false);
     }
   };
 
@@ -528,7 +601,7 @@ function EditDonorForm() {
                   </Link>
                   <button
                     type="button"
-                    onClick={handleMarkAsRecommitted}
+                    onClick={() => setIsRecommitModalOpen(true)}
                     disabled={formData.engagementStatus === "Recommitted"}
                     className="flex-1 min-[1100px]:flex-initial h-[26px] sm:h-[30px] px-2 sm:px-3 inline-flex items-center justify-center text-[0.59375rem] sm:text-[0.6875rem] font-medium text-[#6b0f0f] bg-white border border-[#6b0f0f] rounded-md hover:bg-[#fdf1f1] transition shadow-xs cursor-pointer whitespace-nowrap min-w-0 disabled:opacity-50 disabled:cursor-not-allowed"
                   >
@@ -676,7 +749,7 @@ function EditDonorForm() {
                   <div className="grid grid-cols-1 min-[1100px]:grid-cols-3 gap-x-4 gap-y-2.5">
                     <div className="min-w-0">
                       <label className="block text-[0.65625rem] font-medium text-[#5c5757] mb-0.5">
-                        Organization / Donor Name <span className="text-[#b42318]">*</span>
+                        Organization / Donor Name{requiredMark(formData.donorName)}
                       </label>
                       <input
                         type="text"
@@ -684,14 +757,13 @@ function EditDonorForm() {
                         value={formData.donorName}
                         onChange={handleChange}
                         disabled={!canWrite}
-                        required
                         className="w-full h-[30px] px-2.5 text-[0.6875rem] font-medium rounded-md border border-[#e3dfdf] bg-white text-[#1c1a1a] focus:outline-none focus:border-[#6b0f0f] transition disabled:bg-[#f7f6f6]"
                       />
                     </div>
 
                     <div className="min-w-0">
                       <label className="block text-[0.65625rem] font-medium text-[#5c5757] mb-0.5">
-                        Donor Type <span className="text-[#b42318]">*</span>
+                        Donor Type{requiredMark(formData.donorType)}
                       </label>
                       <ProspectSelectMenu
                         value={formData.donorType}
@@ -729,7 +801,7 @@ function EditDonorForm() {
                   <div className="grid grid-cols-1 min-[1100px]:grid-cols-3 gap-x-4 gap-y-2.5">
                     <div className="min-w-0">
                       <label className="block text-[0.65625rem] font-medium text-[#5c5757] mb-0.5">
-                        Primary Contact Person <span className="text-[#b42318]">*</span>
+                        Primary Contact Person{requiredMark(formData.primaryContactPerson)}
                       </label>
                       <input
                         type="text"
@@ -737,7 +809,6 @@ function EditDonorForm() {
                         value={formData.primaryContactPerson}
                         onChange={handleChange}
                         disabled={!canWrite}
-                        required
                         placeholder="Enter full contact name"
                         className="w-full h-[30px] px-2.5 text-[0.6875rem] font-medium rounded-md border border-[#e3dfdf] bg-white text-[#1c1a1a] focus:outline-none focus:border-[#6b0f0f] transition disabled:bg-[#f7f6f6]"
                       />
@@ -760,7 +831,7 @@ function EditDonorForm() {
 
                     <div className="min-w-0">
                       <label className="block text-[0.65625rem] font-medium text-[#5c5757] mb-0.5">
-                        Email Address <span className="text-[#b42318]">*</span>
+                        Email Address{requiredMark(formData.emailAddress)}
                       </label>
                       <input
                         type="email"
@@ -768,7 +839,6 @@ function EditDonorForm() {
                         value={formData.emailAddress}
                         onChange={handleChange}
                         disabled={!canWrite}
-                        required
                         placeholder="name@example.com"
                         className="w-full h-[30px] px-2.5 text-[0.6875rem] font-medium rounded-md border border-[#e3dfdf] bg-white text-[#1c1a1a] focus:outline-none focus:border-[#6b0f0f] transition disabled:bg-[#f7f6f6]"
                       />
@@ -776,7 +846,7 @@ function EditDonorForm() {
 
                     <div className="min-w-0">
                       <label className="block text-[0.65625rem] font-medium text-[#5c5757] mb-0.5">
-                        Mobile / Phone Number <span className="text-[#b42318]">*</span>
+                        Mobile / Phone Number{requiredMark(formData.mobileNumber)}
                       </label>
                       <input
                         type="tel"
@@ -784,7 +854,6 @@ function EditDonorForm() {
                         value={formData.mobileNumber}
                         onChange={handleChange}
                         disabled={!canWrite}
-                        required
                         placeholder="Enter phone number"
                         className="w-full h-[30px] px-2.5 text-[0.6875rem] font-medium rounded-md border border-[#e3dfdf] bg-white text-[#1c1a1a] focus:outline-none focus:border-[#6b0f0f] transition disabled:bg-[#f7f6f6]"
                       />
@@ -792,7 +861,7 @@ function EditDonorForm() {
 
                     <div className="min-w-0">
                       <label className="block text-[0.65625rem] font-medium text-[#5c5757] mb-0.5">
-                        Street Address
+                        Street Address{requiredMark(formData.streetAddress)}
                       </label>
                       <input
                         type="text"
@@ -807,7 +876,7 @@ function EditDonorForm() {
 
                     <div className="min-w-0">
                       <label className="block text-[0.65625rem] font-medium text-[#5c5757] mb-0.5">
-                        City & Province
+                        City & Province{requiredMark(formData.cityProvince)}
                       </label>
                       <input
                         type="text"
@@ -830,7 +899,7 @@ function EditDonorForm() {
                   <div className="grid grid-cols-1 min-[1100px]:grid-cols-3 gap-x-4 gap-y-2.5">
                     <div className="min-w-0">
                       <label className="block text-[0.65625rem] font-medium text-[#5c5757] mb-0.5">
-                        Target Campaign <span className="text-[#b42318]">*</span>
+                        Target Campaign{requiredMark(formData.targetCampaign)}
                       </label>
                       <ProspectSelectMenu
                         value={formData.targetCampaign}
@@ -894,7 +963,7 @@ function EditDonorForm() {
 
                     <div className="min-w-0">
                       <label className="block text-[0.65625rem] font-medium text-[#5c5757] mb-0.5">
-                        Engagement Status <span className="text-[#b42318]">*</span>
+                        Engagement Status{requiredMark(formData.engagementStatus)}
                       </label>
                       <ProspectSelectMenu
                         value={formData.engagementStatus}
@@ -912,14 +981,19 @@ function EditDonorForm() {
 
                     <div className="min-w-0">
                       <label className="block text-[0.65625rem] font-medium text-[#5c5757] mb-0.5">
-                        Assigned Officer <span className="text-[#b42318]">*</span>
+                        c/o (Specialist){requiredMark(formData.assignedOfficer)}
                       </label>
                       <ProspectSelectMenu
                         value={formData.assignedOfficer}
                         onChange={(val) =>
                           setFormData((prev) => ({ ...prev, assignedOfficer: val }))
                         }
-                        options={ASSIGNED_OFFICER_OPTIONS}
+                        options={
+                          !formData.assignedOfficer ||
+                          officerOptions.includes(formData.assignedOfficer)
+                            ? officerOptions
+                            : [formData.assignedOfficer, ...officerOptions]
+                        }
                         placeholder="Select assigned officer"
                         disabled={!canWrite}
                       />
@@ -1026,7 +1100,9 @@ function EditDonorForm() {
                       {renewalsList.map((r) => (
                         <tr key={r.id} className="hover:bg-[#fafafa]">
                           <td className="px-3 py-2.5 font-medium text-[#1c1a1a]">
-                            {r.officialReceiptNo}
+                            {r.officialReceiptNo || (
+                              <span className="font-normal text-[#8a8585]">Not issued yet</span>
+                            )}
                           </td>
                           <td className="px-3 py-2.5 text-[#5c5757]">
                             {r.campaignName}
@@ -1041,8 +1117,17 @@ function EditDonorForm() {
                             {r.transactionDate}
                           </td>
                           <td className="px-3 py-2.5">
-                            <span className="inline-flex items-center rounded-[4px] px-2 py-0.5 text-[0.625rem] font-medium bg-emerald-50/60 text-[#2d5f42] border border-[#d0e3d6]">
-                              {r.clearanceStatus}
+                            {/* Green only once finalized; still in progress shows amber */}
+                            <span
+                              className={cn(
+                                "inline-flex items-center rounded-[4px] px-2 py-0.5 text-[0.625rem] font-medium border",
+                                r.clearanceStatus === "Transaction Finalized"
+                                  ? "bg-emerald-50/60 text-[#2d5f42] border-[#d0e3d6]"
+                                  : "bg-amber-50/60 text-[#7a5e2c] border-[#e8ddcb]",
+                              )}
+                            >
+                              {STAGE_LABELS[r.clearanceStatus as keyof typeof STAGE_LABELS] ??
+                                r.clearanceStatus}
                             </span>
                           </td>
                         </tr>
@@ -1135,7 +1220,7 @@ function EditDonorForm() {
                               </span>
                             </td>
                             <td className="px-3.5 py-2 text-left pl-6 sm:pl-8 text-[#5c5757] whitespace-nowrap text-[0.65625rem] truncate">
-                              {record.notes?.trim() || "-"}
+                              {parseOutreachNotes(record.notes).header || "-"}
                             </td>
                           </tr>
                         );
@@ -1172,7 +1257,7 @@ function EditDonorForm() {
             <div className="flex items-center justify-between border-b border-[#e3dfdf] px-6 py-3.5 bg-white">
               <div>
                 <h3 className="text-[0.8125rem] font-semibold text-[#1c1a1a]">
-                  Record Outreach — {formData.donorName}
+                  Record Outreach
                 </h3>
                 <p className="text-[0.625rem] text-[#5c5757]">
                   Enter outreach notes, update status, and set next follow-up date
@@ -1226,7 +1311,24 @@ function EditDonorForm() {
 
                 <div>
                   <label className="block text-[0.6875rem] font-medium text-[#1c1a1a] mb-1">
-                    Notes & Action Plan
+                    Header <span className="text-[#b42318]">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={modalHeader}
+                    maxLength={OUTREACH_HEADER_MAX}
+                    onChange={(e) => setModalHeader(e.target.value)}
+                    placeholder="Short summary, e.g. Sent renewal letter"
+                    className="w-full h-[30px] px-2.5 text-[0.6875rem] font-medium rounded-md border border-[#e3dfdf] bg-white text-[#1c1a1a] hover:border-[#8a8484] placeholder:text-gray-400 focus:outline-none focus:ring-1 focus:ring-[#6b0f0f]/20 focus:border-[#6b0f0f] transition"
+                  />
+                  <div className="mt-0.5 text-right text-[0.625rem] text-[#5c5757]">
+                    {modalHeader.length} / {OUTREACH_HEADER_MAX}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[0.6875rem] font-medium text-[#1c1a1a] mb-1">
+                    Notes & Action Plan <span className="text-[#b42318]">*</span>
                   </label>
                   <textarea
                     rows={4}
@@ -1248,13 +1350,60 @@ function EditDonorForm() {
                   <button
                     type="button"
                     onClick={handleSaveOutreach}
-                    disabled={!modalNotes.trim() || isSavingOutreach}
+                    disabled={!modalHeader.trim() || !modalNotes.trim() || isSavingOutreach}
                     className="h-[28px] px-4 text-[0.65625rem] font-medium text-white bg-[#6b0f0f] hover:bg-[#520b0b] disabled:bg-gray-300 disabled:cursor-not-allowed rounded-md transition shadow-xs cursor-pointer"
                   >
                     {isSavingOutreach ? "Saving..." : "Save Outreach"}
                   </button>
                 </div>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* CONFIRMATION MODAL: Mark as recommitted (same as Mark as secured on a prospect) */}
+      {isRecommitModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4 modal-backdrop-in"
+          onClick={() => !isRecommitting && setIsRecommitModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-sm rounded-xl border border-border-soft bg-white p-5 shadow-2xl space-y-4 modal-content-in"
+            style={{ fontFamily: "var(--font-poppins), sans-serif" }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start gap-2.5">
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#fdf1f1] text-[#6b0f0f] border border-[#f5c2c2]/70">
+                <Check className="h-4 w-4 text-[#6b0f0f]" />
+              </div>
+              <div>
+                <h3 className="text-sm font-semibold text-text-primary">Mark as Recommitted</h3>
+                <p className="mt-0.5 text-[0.6875rem] text-text-secondary leading-normal">
+                  Mark <strong>{formData.donorName || "this donor"}</strong> as recommitted for
+                  this renewal cycle and notify Donor Care to record the renewal gift?
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setIsRecommitModalOpen(false)}
+                disabled={isRecommitting}
+                className="rounded-button border border-border-strong bg-white px-3 py-1.5 text-[0.6875rem] font-medium text-text-primary hover:bg-surface-soft cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleMarkAsRecommitted}
+                disabled={isRecommitting}
+                className="rounded-button bg-[#6b0f0f] px-3.5 py-1.5 text-[0.6875rem] font-semibold text-white hover:bg-[#520b0b] shadow-xs cursor-pointer disabled:opacity-60"
+              >
+                {isRecommitting ? "Saving..." : "Confirm & Notify"}
+              </button>
             </div>
           </div>
         </div>
@@ -1273,7 +1422,7 @@ function EditDonorForm() {
         >
           <div
             className={cn(
-              "w-full max-w-lg rounded-xl border border-[#e3dfdf] bg-white shadow-2xl p-5 space-y-4",
+              "w-full max-w-[800px] rounded-lg border border-[#e3dfdf] bg-white shadow-2xl p-5 space-y-4",
               isActivityDetailExiting ? "popup-out" : "popup-in"
             )}
             onClick={(e) => e.stopPropagation()}
@@ -1304,7 +1453,7 @@ function EditDonorForm() {
                   <span className="block text-[0.59375rem] font-semibold uppercase text-[#5c5757] tracking-wider">
                     Date & Time
                   </span>
-                  <span className="text-[0.6875rem] font-medium text-[#1c1a1a] mt-0.5 block truncate">
+                  <span className="text-[0.6875rem] font-medium text-[#1c1a1a] mt-0.5 block">
                     {selectedActivity.dateTime}
                   </span>
                 </div>
@@ -1347,12 +1496,23 @@ function EditDonorForm() {
                 </div>
               </div>
 
+              {parseOutreachNotes(selectedActivity.notes).header && (
+                <div>
+                  <label className="block text-[0.6875rem] font-semibold text-[#1c1a1a] mb-1.5">
+                    Header
+                  </label>
+                  <div className="w-full px-3.5 py-2 text-[0.6875rem] font-medium rounded-md border border-[#e3dfdf] bg-white text-[#1c1a1a]">
+                    {parseOutreachNotes(selectedActivity.notes).header}
+                  </div>
+                </div>
+              )}
+
               <div>
                 <label className="block text-[0.6875rem] font-semibold text-[#1c1a1a] mb-1.5">
                   Full Notes & Action Plan
                 </label>
                 <div className="w-full min-h-[90px] max-h-[260px] overflow-y-auto p-3.5 text-[0.6875rem] font-normal leading-relaxed rounded-md border border-[#e3dfdf] bg-white text-[#1c1a1a] whitespace-pre-wrap">
-                  {selectedActivity.notes?.trim() || "No notes recorded for this activity."}
+                  {parseOutreachNotes(selectedActivity.notes).body || "No notes recorded for this activity."}
                 </div>
               </div>
 

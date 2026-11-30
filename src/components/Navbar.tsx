@@ -5,21 +5,20 @@ import Link from "next/link";
 
 import { cn } from "cn";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 
 import { createClient } from "@/lib/supabase/client";
+import { clearUserDetails, useUserDetails } from "@/lib/user-details";
 import {
-  getLiveNotifications,
-  markNotificationAsRead,
-  markAllNotificationsAsRead,
-} from "@/lib/prospects/actions";
-import {
-  allowedModules,
-  isUserRole,
-  type ModuleKey,
-  type UserRole,
-} from "@/lib/access";
+  getMyNotifications,
+  markNotificationRead,
+  markAllNotificationsRead,
+  type NotificationItem,
+} from "@/lib/notifications/actions";
+import { allowedModules, type ModuleKey } from "@/lib/access";
 
 import {
+  AlertTriangle,
   ArrowRight,
   Bell,
   Check,
@@ -72,26 +71,31 @@ interface UserProfile {
   iconLabel?: string;
 }
 
-interface SystemNotification {
-  id: string;
-  title: string;
-  message: string;
-  module: "Donor Conversion" | "Donor Retention" | "Donor Care" | "System";
-  time: string;
-  dateGroup: "TODAY" | "YESTERDAY";
-  read: boolean;
-  type:
-    | "recommitted"
-    | "prospect"
-    | "care_notice"
-    | "receipt"
-    | "proposal"
-    | "followup_due"
-    | "overdue"
-    | "system";
-  isAlert?: boolean;
-  assignedOfficer?: string;
-  linkUrl?: string;
+// How often the bell checks for new notifications while the page is open.
+const NOTIFICATION_POLL_MS = 60_000;
+
+type DayGroup = "Today" | "Yesterday" | "Earlier";
+const DAY_GROUPS: DayGroup[] = ["Today", "Yesterday", "Earlier"];
+
+function dayGroup(createdAt: string, now: Date): DayGroup {
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const t = new Date(createdAt).getTime();
+  if (t >= startOfToday) return "Today";
+  if (t >= startOfToday - 86_400_000) return "Yesterday";
+  return "Earlier";
+}
+
+// "5m ago", then "3:14 PM" today, "Yesterday 3:14 PM", then "Nov 27".
+function notificationTime(createdAt: string, now: Date): string {
+  const dt = new Date(createdAt);
+  const minutes = Math.floor((now.getTime() - dt.getTime()) / 60_000);
+  if (minutes < 1) return "Just now";
+  if (minutes < 60) return `${minutes}m ago`;
+  const time = dt.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+  const group = dayGroup(createdAt, now);
+  if (group === "Today") return time;
+  if (group === "Yesterday") return `Yesterday ${time}`;
+  return dt.toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }
 
 const moduleOptions: ListOption[] = [
@@ -140,6 +144,7 @@ const profileOptions: ListOption[] = [
     label: "Logout",
     icon: LogOut,
     action: async () => {
+      clearUserDetails();
       await createClient().auth.signOut();
       window.location.href = "/login";
     },
@@ -154,13 +159,19 @@ function initialsFrom(name: string): string {
 }
 function NotificationCard({
   notif,
-  onRead,
+  now,
+  onOpen,
 }: {
-  notif: SystemNotification;
-  onRead: () => void;
+  notif: NotificationItem;
+  now: Date;
+  onOpen: () => void;
 }) {
   const getIcon = () => {
     switch (notif.type) {
+      case "assignment":
+        return <UserPlus className="h-3 w-3 xl:h-3.5 xl:w-3.5" />;
+      case "lapsed":
+        return <AlertTriangle className="h-3 w-3 xl:h-3.5 xl:w-3.5" />;
       case "recommitted":
         return <RefreshCw className="h-3 w-3 xl:h-3.5 xl:w-3.5" />;
       case "prospect":
@@ -174,7 +185,7 @@ function NotificationCard({
       case "followup_due":
       case "overdue":
         return <Clock className="h-3 w-3 xl:h-3.5 xl:w-3.5" />;
-      case "system":
+      case "treasury":
         return <Database className="h-3 w-3 xl:h-3.5 xl:w-3.5" />;
       default:
         return <Bell className="h-3 w-3 xl:h-3.5 xl:w-3.5" />;
@@ -183,10 +194,13 @@ function NotificationCard({
 
   return (
     <div
-      onClick={() => {
-        onRead();
-        if (notif.linkUrl) {
-          window.location.href = notif.linkUrl;
+      role="button"
+      tabIndex={0}
+      onClick={onOpen}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onOpen();
         }
       }}
       className={cn(
@@ -200,6 +214,9 @@ function NotificationCard({
       </div>
 
       <div className="flex-1 min-w-0 pr-3">
+        {/* Every card is exactly three lines: the title (one line), then the
+            message (always two lines tall). Messages are one short sentence
+            written to fit, so nothing important is cut. */}
         <div className="flex items-baseline justify-between gap-2">
           <h4
             className={cn(
@@ -212,19 +229,13 @@ function NotificationCard({
             {notif.title}
           </h4>
           <span className="text-[10px] xl:text-[11px] text-[#8a8484] shrink-0 font-normal whitespace-nowrap">
-            {notif.time}
+            {notificationTime(notif.createdAt, now)}
           </span>
         </div>
 
         <p
-          className="text-[11.5px] xl:text-[12.5px] text-[#57423f] leading-snug line-clamp-2 mt-1 break-words"
-          style={{
-            display: "-webkit-box",
-            WebkitLineClamp: 2,
-            WebkitBoxOrient: "vertical",
-            overflow: "hidden",
-            textOverflow: "ellipsis",
-          }}
+          className="text-[11.5px] xl:text-[12.5px] text-[#57423f] leading-snug mt-1 break-words line-clamp-2 min-h-[2lh]"
+          title={notif.message}
         >
           {notif.message}
         </p>
@@ -272,105 +283,68 @@ export function Navbar({
 
 
 
-  const [userProfile, setUserProfile] = useState<UserProfile>({
-    displayName: "Loading",
-    username: "loading",
-    description: "Signed-in user",
-    iconLabel: "..",
-  });
-  const [role, setRole] = useState<UserRole | null>(null);
-
-  const [notifications, setNotifications] = useState<SystemNotification[]>([]);
-
-  useEffect(() => {
-    let isCancelled = false;
-    async function loadLiveNotifs() {
-      try {
-        const live = await getLiveNotifications();
-        if (!isCancelled) {
-          setNotifications(live || []);
+  // Cached in the browser, so the profile is ready on the first render after a refresh.
+  const { details: userDetails } = useUserDetails();
+  const role = userDetails?.role ?? null;
+  // Accounts with no officer_profiles row fall back to the part before the @.
+  const profileName = userDetails
+    ? userDetails.officerName || userDetails.email.split("@")[0]
+    : null;
+  const userProfile: UserProfile =
+    userDetails && profileName
+      ? {
+          displayName: profileName,
+          username: profileName,
+          email: userDetails.email,
+          description: userDetails.role,
+          iconLabel: initialsFrom(profileName),
         }
-      } catch (err) {
-        console.error("Error loading live notifications:", err);
-      }
-    }
-    loadLiveNotifs();
-    return () => {
-      isCancelled = true;
-    };
+      : {
+          // Blank (not "Loading") while the details are unknown, so a refresh never
+          // flashes placeholder text. The non-breaking space keeps the layout steady.
+          displayName: " ",
+          username: "",
+          description: " ",
+          iconLabel: " ",
+        };
+
+  const router = useRouter();
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  // Set when notifications load: reading the clock during render breaks prerendering
+  // (cacheComponents). The list is empty until then, so the placeholder is never shown.
+  const [loadedAt, setNow] = useState<Date | null>(null);
+  const now = loadedAt ?? new Date(0);
+
+  // Each person's own notifications (the database returns only theirs). Loaded on
+  // mount, when the panel opens, and every minute while the tab is visible.
+  const loadNotifications = useCallback(() => {
+    getMyNotifications()
+      .then((mine) => {
+        setNotifications(mine);
+        setNow(new Date());
+      })
+      .catch((err) => console.error("Error loading notifications:", err));
   }, []);
 
-  // Role- and ownership-based notification filtering:
-  // - System Administrator only sees IT/System infrastructure notifications (backups, audits, system alerts)
-  // - Division Head oversees all 3 fundraising units (Donor Conversion, Retention, Care)
-  // - Donor Care Officer sees Care notices, official receipts, and Care unit alerts
-  // - Conversion Officers & Retention Officers only see notices from their unit,
-  //   plus personal follow-up reminders and cross-unit handoffs (e.g. receipts) for their owned records.
-  const roleFilteredNotifications = notifications.filter((n) => {
-    if (!role) {
-      return true;
-    }
-
-    if (role === "System Administrator") {
-      return (
-        n.module === "System" ||
-        n.type === "system" ||
-        n.title.toLowerCase().includes("security") ||
-        n.title.toLowerCase().includes("database") ||
-        n.title.toLowerCase().includes("backup") ||
-        n.title.toLowerCase().includes("audit") ||
-        n.title.toLowerCase().includes("system")
-      );
-    }
-
-    if (role === "Division Head") {
-      return n.module !== "System";
-    }
-
-    if (role === "Donor Care Officer") {
-      return (
-        n.module === "Donor Care" ||
-        n.type === "care_notice" ||
-        n.type === "receipt"
-      );
-    }
-
-    const officerName = userProfile.displayName?.toLowerCase() || "";
-    const isAssignedToMe = Boolean(
-      n.assignedOfficer &&
-        (officerName.includes(n.assignedOfficer.toLowerCase()) ||
-          n.assignedOfficer.toLowerCase().includes(officerName) ||
-          n.assignedOfficer
-            .toLowerCase()
-            .split(" ")
-            .some((part) => part.length > 2 && officerName.includes(part)))
-    );
-
-    if (n.type === "followup_due" || n.type === "overdue") {
-      return isAssignedToMe;
-    }
-
-    const myUnit =
-      role === "Conversion Officer"
-        ? "Donor Conversion"
-        : role === "Retention Officer"
-          ? "Donor Retention"
-          : null;
-
-    if (myUnit && n.module === myUnit) {
-      return true;
-    }
-
-    if (n.type === "receipt" && isAssignedToMe) {
-      return true;
-    }
-
-    return false;
-  });
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible") loadNotifications();
+    }, NOTIFICATION_POLL_MS);
+    const first = setTimeout(loadNotifications, 0);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") loadNotifications();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      clearInterval(timer);
+      clearTimeout(first);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [loadNotifications]);
 
   const isDivisionHead = role === "Division Head";
 
-  const unreadCount = roleFilteredNotifications.filter((n) => !n.read).length;
+  const unreadCount = notifications.filter((n) => !n.read).length;
 
   const closeNotificationsPanel = useCallback(() => {
     setIsNotificationsExiting(true);
@@ -383,35 +357,39 @@ export function Navbar({
   const markAllAsRead = async () => {
     setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
     try {
-      await markAllNotificationsAsRead();
+      await markAllNotificationsRead();
     } catch (err) {
-      console.error("Error marking all notifications read in DB:", err);
+      console.error("Error marking all notifications read:", err);
     }
   };
 
-  const markAsRead = async (id: string) => {
-    setNotifications((prev) =>
-      prev.map((n) => (n.id === id ? { ...n, read: true } : n)),
-    );
-    try {
-      await markNotificationAsRead(id);
-    } catch (err) {
-      console.error("Error marking notification read in DB:", err);
+  // Marks it read and goes to the record it is about.
+  const openNotification = (notif: NotificationItem) => {
+    if (!notif.read) {
+      setNotifications((prev) =>
+        prev.map((n) => (n.id === notif.id ? { ...n, read: true } : n)),
+      );
+      markNotificationRead(notif.id).catch((err) =>
+        console.error("Error marking notification read:", err),
+      );
+    }
+    if (notif.linkUrl) {
+      closeNotificationsPanel();
+      router.push(notif.linkUrl);
     }
   };
 
-  const filteredNotifications = roleFilteredNotifications.filter((n) => {
+  const filteredNotifications = notifications.filter((n) => {
     if (activeTab === "Unread") return !n.read;
     if (activeTab === "Alerts") return n.isAlert;
     return true;
   });
 
-  const todayNotifications = filteredNotifications.filter(
-    (n) => n.dateGroup === "TODAY",
-  );
-  const yesterdayNotifications = filteredNotifications.filter(
-    (n) => n.dateGroup === "YESTERDAY",
-  );
+  const byDay = (list: NotificationItem[]) =>
+    DAY_GROUPS.map((label) => ({
+      label,
+      items: list.filter((n) => dayGroup(n.createdAt, now) === label),
+    })).filter((group) => group.items.length > 0);
 
   useEffect(() => {
     if (!isNotificationsOpen) return;
@@ -447,46 +425,6 @@ export function Navbar({
     : "No description";
 
   const iconLabel = userProfile?.iconLabel ? userProfile.iconLabel : "?";
-
-  useEffect(() => {
-    const supabase = createClient();
-    let cancelled = false;
-
-    async function loadUser() {
-      const { data: userData } = await supabase.auth.getUser();
-      if (!userData.user || cancelled) return;
-
-      const { data: account } = await supabase
-        .from("user_accounts")
-        .select("email_address, user_role, officer_profiles(full_name)")
-        .eq("auth_user_id", userData.user.id)
-        .maybeSingle();
-
-      if (!account || cancelled || !isUserRole(account.user_role)) return;
-
-      const email: string = account.email_address;
-      // officer_profiles is one-to-one with user_accounts, but guard against an array just in case.
-      const profile = Array.isArray(account.officer_profiles)
-        ? account.officer_profiles[0]
-        : account.officer_profiles;
-      // Accounts with no officer_profiles row fall back to the part before the @.
-      const name: string = profile?.full_name?.trim() || email.split("@")[0];
-      setRole(account.user_role);
-      setUserProfile({
-        displayName: name,
-        username: name,
-        email,
-        description: account.user_role,
-        iconLabel: initialsFrom(name),
-      });
-    }
-
-    loadUser();
-
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   useEffect(() => {
     if (!isModuleOpen) return;
@@ -557,6 +495,7 @@ export function Navbar({
               } else {
                 setIsNotificationsOpen(true);
                 setIsProfileOpen(false);
+                loadNotifications();
               }
             }}
             className={cn(
@@ -597,7 +536,7 @@ export function Navbar({
               </div>
               <ChevronDown
                 className={cn(
-                  "text-text-secondary ml-5 h-4 w-4 shrink-0",
+                  "text-text-secondary ml-5 h-4 w-4 shrink-0 duration-150",
                   isProfileOpen && "rotate-180",
                 )}
               />
@@ -628,7 +567,7 @@ export function Navbar({
                     {displayName}
                   </p>
                   {userProfile.email && (
-                    <p className="text-text-secondary text-[0.75rem] break-all">
+                    <p className="text-text-muted text-[0.75rem] break-all pb-1">
                       {userProfile.email}
                     </p>
                   )}
@@ -655,7 +594,7 @@ export function Navbar({
             <p className="truncate">{selectedModule.label}</p>
             <ChevronDown
               className={cn(
-                "text-text-secondary h-3.5 w-3.5 shrink-0",
+                "text-text-secondary h-3.5 w-3.5 shrink-0 duration-150",
                 isModuleOpen && "rotate-180",
               )}
             />
@@ -771,10 +710,10 @@ export function Navbar({
                   const isActive = activeTab === tab;
                   const count =
                     tab === "All"
-                      ? roleFilteredNotifications.length
+                      ? notifications.length
                       : tab === "Unread"
                       ? unreadCount
-                      : roleFilteredNotifications.filter((n) => n.isAlert).length;
+                      : notifications.filter((n) => n.isAlert).length;
 
                   return (
                     <button
@@ -829,7 +768,9 @@ export function Navbar({
                   <p className="text-[11px] xl:text-[12px] text-[#5c5757] mt-0.5">
                     {activeTab === "Unread"
                       ? "You've read all your notifications."
-                      : "There are no notifications in this category."}
+                      : activeTab === "Alerts"
+                        ? "Nothing needs urgent attention."
+                        : "Hand-offs, reminders and alerts for your work appear here."}
                   </p>
                 </div>
               ) : isDivisionHead ? (
@@ -839,13 +780,7 @@ export function Navbar({
                     const unitNotifs = filteredNotifications.filter(
                       (n) => n.module === unit,
                     );
-                    const unitToday = unitNotifs.filter(
-                      (n) => n.dateGroup === "TODAY",
-                    );
-                    const unitYesterday = unitNotifs.filter(
-                      (n) => n.dateGroup === "YESTERDAY",
-                    );
-                    const unitUnreadCount = roleFilteredNotifications.filter(
+                    const unitUnreadCount = notifications.filter(
                       (n) => n.module === unit && !n.read,
                     ).length;
                     const isOpen = openUnits[unit];
@@ -894,41 +829,23 @@ export function Navbar({
                                 No notifications in this unit.
                               </p>
                             ) : (
-                              <>
-                                {unitToday.length > 0 && (
-                                  <div>
-                                    <h4 className="text-[9.5px] xl:text-[10px] font-bold tracking-wider text-[#8a8484] uppercase mb-1.5">
-                                      TODAY
-                                    </h4>
-                                    <div className="space-y-2">
-                                      {unitToday.map((notif) => (
-                                        <NotificationCard
-                                          key={notif.id}
-                                          notif={notif}
-                                          onRead={() => markAsRead(notif.id)}
-                                        />
-                                      ))}
-                                    </div>
+                              byDay(unitNotifs).map((group) => (
+                                <div key={group.label}>
+                                  <h4 className="text-[9.5px] xl:text-[10px] font-bold tracking-wider text-[#8a8484] uppercase mb-1.5">
+                                    {group.label}
+                                  </h4>
+                                  <div className="space-y-2">
+                                    {group.items.map((notif) => (
+                                      <NotificationCard
+                                        key={notif.id}
+                                        notif={notif}
+                                        now={now}
+                                        onOpen={() => openNotification(notif)}
+                                      />
+                                    ))}
                                   </div>
-                                )}
-
-                                {unitYesterday.length > 0 && (
-                                  <div>
-                                    <h4 className="text-[9.5px] xl:text-[10px] font-bold tracking-wider text-[#8a8484] uppercase mb-1.5">
-                                      YESTERDAY
-                                    </h4>
-                                    <div className="space-y-2">
-                                      {unitYesterday.map((notif) => (
-                                        <NotificationCard
-                                          key={notif.id}
-                                          notif={notif}
-                                          onRead={() => markAsRead(notif.id)}
-                                        />
-                                      ))}
-                                    </div>
-                                  </div>
-                                )}
-                              </>
+                                </div>
+                              ))
                             )}
                           </div>
                         )}
@@ -938,41 +855,23 @@ export function Navbar({
                 </div>
               ) : (
                 /* REGULAR UNIT OFFICER FEED (Single Unit Timeline) */
-                <>
-                  {todayNotifications.length > 0 && (
-                    <div>
-                      <h3 className="text-[10px] xl:text-[11px] font-bold tracking-wider text-[#57423f] uppercase mb-2">
-                        TODAY
-                      </h3>
-                      <div className="space-y-2">
-                        {todayNotifications.map((notif) => (
-                          <NotificationCard
-                            key={notif.id}
-                            notif={notif}
-                            onRead={() => markAsRead(notif.id)}
-                          />
-                        ))}
-                      </div>
+                byDay(filteredNotifications).map((group) => (
+                  <div key={group.label}>
+                    <h3 className="text-[10px] xl:text-[11px] font-bold tracking-wider text-[#57423f] uppercase mb-2">
+                      {group.label}
+                    </h3>
+                    <div className="space-y-2">
+                      {group.items.map((notif) => (
+                        <NotificationCard
+                          key={notif.id}
+                          notif={notif}
+                          now={now}
+                          onOpen={() => openNotification(notif)}
+                        />
+                      ))}
                     </div>
-                  )}
-
-                  {yesterdayNotifications.length > 0 && (
-                    <div>
-                      <h3 className="text-[10px] xl:text-[11px] font-bold tracking-wider text-[#57423f] uppercase mb-2">
-                        YESTERDAY
-                      </h3>
-                      <div className="space-y-2">
-                        {yesterdayNotifications.map((notif) => (
-                          <NotificationCard
-                            key={notif.id}
-                            notif={notif}
-                            onRead={() => markAsRead(notif.id)}
-                          />
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </>
+                  </div>
+                ))
               )}
             </div>
           </div>

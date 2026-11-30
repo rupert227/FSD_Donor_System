@@ -143,7 +143,7 @@ Maintains cash remittance ledgers, deposit records, and receipt clearance status
   Calendar date of bank deposit or transfer.
 - **`payment_method`** (`ENUM`, `NOT NULL`)  
   Financial channel used for cash transfer.  
-  *Permitted values: `Bank Transfer`, `Check Payment`, `Direct Deposit`, `Cash`*
+  *Permitted values: `Bank Transfer`, `Check Payment`, `Cash`*
 - **`deposit_bank`** (`VARCHAR(100)`, `NOT NULL`)  
   Depository bank institution.
 - **`bank_reference_no`** (`VARCHAR(100)`, `NOT NULL`)  
@@ -159,7 +159,7 @@ Maintains cash remittance ledgers, deposit records, and receipt clearance status
   *Permitted values:*
   - *`Receipt Verification`*
   - *`Certificate Creation`*
-  - *`Dispatch Prepared`*
+  - *`Dispatch Preparation`*
   - *`Transaction Finalized`*
 - **`deposit_clearance_date`** (`DATE`, `NULLABLE`)  
   Date Treasury verified the cash deposit.
@@ -248,6 +248,40 @@ Stores generated proposal letters as saved text, and records their dispatch to t
   Reserved for a stored PDF file. Not used yet.
 
 Sending a proposal sets `status` to `Sent` and updates `lead_prospects.pipeline_status` to `Proposal Sent`, in the same transaction.
+
+## 6b. `renewals`
+
+Stores generated renewal letters as saved text, and records their dispatch to the donor. It has the same shape as `proposals`, but it points at a donor.
+
+- **`id`** (`INTEGER`, `PK`, `AUTO_INCREMENT`, `UNIQUE`)  
+  Unique renewal record identifier.
+- **`donor_id`** (`INTEGER`, `FK`, `NOT NULL`)  
+  Foreign key reference to the donor the letter is addressed to. A donor with saved renewals cannot be deleted.
+- **`template_id`** (`VARCHAR(50)`, `NOT NULL`)  
+  Template the letter was started from (reference only).
+- **`letter_date`** (`DATE`, `NOT NULL`)  
+  Date printed on the letter.
+- **`signatory_name`** (`VARCHAR(100)`, `NOT NULL`)  
+  Name of the signatory, copied as text when the letter is generated.
+- **`signatory_title`** (`VARCHAR(100)`, `NULLABLE`)  
+  Title of the signatory, copied as text when the letter is generated.
+- **`letter_text`** (`TEXT`, `NOT NULL`)  
+  Final letter text, including any manual edits by the officer.
+- **`renewal_amount`** (`DECIMAL(14,2)`, `NULLABLE`)  
+  Amount shown in the letter. Starts as the donor's latest pledge and can be edited by the officer. Empty if no amount was given.
+- **`status`** (`ENUM`, `NOT NULL`)  
+  Stage of the renewal letter. A `Sent` renewal is not edited again.  
+  *Permitted values: `Generated`, `Sent`*
+- **`delivery_preference`**, **`dispatched_at`**, **`email_subject`**, **`email_body`**  
+  Same as in `proposals`. Empty until the letter is sent (Send Renewal).
+- **`created_by`** (`INTEGER`, `FK`, `NULLABLE`)  
+  Foreign key reference to the user account that generated the letter. Set by the database from the signed-in user.
+- **`file_path`** (`TEXT`, `NULLABLE`)  
+  Reserved for a stored PDF file. Not used yet.
+
+Generating a renewal (`generate_renewal()`) saves the letter, moves the donor's `engagement_status` to `Renewal Started` (only from `Uncontacted`, `Followed-up` or `Lapsed Donor`; `Renewal Started` and `Recommitted` stay), and adds a line to `donor_outreach_activities`, all in the same transaction.
+
+Everyone signed in can read renewals. Only the Retention Officer, Donor Care Officer and System Administrator can create or update them. Renewals cannot be deleted from the app.
 
 ## 7. `officer_profiles`
 
