@@ -1,8 +1,7 @@
 import { buildSalutation } from "./letter";
 
 // The starting subject and message for the email that carries the renewal letter PDF.
-// The officer can edit all of it or clear it and write their own. The wording is a draft
-// that Leon and Rupert are still confirming.
+// The officer can edit all of it or clear it and write their own.
 
 export function buildEmailSubject(donorName: string): string {
   return `Renewal of your support for Caritas Manila: ${donorName}`;
