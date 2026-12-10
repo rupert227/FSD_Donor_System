@@ -242,7 +242,7 @@ export default function ReportsPageContent() {
             <div className="flex items-center gap-3">
               <div>
                 <p className="text-text-primary text-[2rem] leading-[1.25] font-bold">
-                  Multi-Year Donation Comparison
+                  Dual Year Donation Comparison
                 </p>
                 <p className="text-text-secondary tracking-tight">
                   {formatReportDate(report.timestamp)}

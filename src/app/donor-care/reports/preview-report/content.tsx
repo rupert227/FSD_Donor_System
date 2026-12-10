@@ -138,7 +138,7 @@ export default function PreviewReportPageContent() {
                   </div>
                   <div className="flex flex-col">
                     <p className="text-text-primary pb-2 text-[16pt] font-semibold">
-                      MULTI-YEAR DONATION COMPARISON
+                      DUAL YEAR DONATION COMPARISON
                     </p>
                     <div className="flex text-[12pt]">
                       <div className="flex gap-4">
