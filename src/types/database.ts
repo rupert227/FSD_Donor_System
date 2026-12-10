@@ -150,6 +150,20 @@ export interface DonorProfile {
   updated_at: string
 }
 
+// Archived snapshot and recovery metadata for donor profile merges.
+export interface DonorProfilesArchive {
+  id: number
+  original_donor_id: number
+  donor_name: string
+  merged_into_id: number
+  archived_at: string
+  archived_by: number | null
+  snapshot: Record<string, unknown>
+  can_restore: boolean
+  restored_at: string | null
+  restored_by: number | null
+}
+
 // 3. transactions
 export interface Transaction {
   id: number

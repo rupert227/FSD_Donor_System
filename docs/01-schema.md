@@ -111,7 +111,13 @@ Stores active donor records, contact details, and historical loyalty metrics.
 - **`target_followup_date`** (`DATE`, `NULLABLE`)  
   Next scheduled renewal contact date.
 
-## 3. `transactions`
+## 3. `donor_profiles_archive`
+
+Stores the full donor profile snapshot for duplicate merges, along with IDs of the transactions, renewals, certificates, and outreach activities moved during the merge. The database `merge_donors` function writes the archive entry and moves/deletes the active profile in one transaction. The `restore_merged_donor(archive_id)` function recreates the profile and returns those captured records in one transaction. Only Donor Care Officers and System Administrators can read or restore archive entries.
+
+Older archive entries created before linked-record IDs were captured can restore the donor profile only; their moved records stay assigned to the surviving donor. New merges set `can_restore = TRUE` and restore the captured profile and linked records together. All restores record the time and actor.
+
+## 4. `transactions`
 
 Maintains cash remittance ledgers, deposit records, and receipt clearance statuses.
 
@@ -166,7 +172,7 @@ Maintains cash remittance ledgers, deposit records, and receipt clearance status
 - **`fulfillment_date`** (`DATE`, `NULLABLE`)  
   Date official receipt was dispatched to donor.
 
-## 4. `certificate_of_donation`
+## 5. `certificate_of_donation`
 
 Records certified tax deduction documents prepared for eligible donors.
 
@@ -188,7 +194,7 @@ Records certified tax deduction documents prepared for eligible donors.
 - **`dispatch_date`** (`DATE`, `NULLABLE`)  
   Date document was dispatched to donor.
 
-## 5. `user_accounts`
+## 6. `user_accounts`
 
 Controls platform access, staff sign-in credentials, and role privileges.
 
@@ -212,7 +218,7 @@ Controls platform access, staff sign-in credentials, and role privileges.
   Current status of user account.  
   *Permitted values: `Active`, `Suspended`*
 
-## 6. `proposals`
+## 7. `proposals`
 
 Stores generated proposal letters as saved text, and records their dispatch to the prospect.
 
@@ -322,7 +328,7 @@ Donor Care Officers, Division Heads and System Administrators can read letters. 
 
 Sending a letter (`send_thank_you_letter()`) marks it `Sent`, stores `dispatched_at`, `email_subject` and `email_body`, finalizes the transaction (`treasury_clearance_status` becomes `Transaction Finalized`, and `fulfillment_date` is set to today in Manila time unless it already has a date), and adds a line to `donor_outreach_activities` ("Thank-you letter (OR No. ...) sent by ..."), all in the same transaction. It only works on a `Generated` letter whose transaction is in `Dispatch Preparation` or already `Transaction Finalized`, and an `Email PDF (Softcopy)` send needs a valid donor email address. The delivery is the one saved on the letter. It does not change the donor's `engagement_status`. A database trigger (`trigger_block_sent_thank_you_letter_changes`) locks a letter that is already `Sent`: its content and dispatch details cannot change. The only exception is `created_by`, which Postgres clears when the officer's account is deleted. Reopening a sent letter will need a higher role's approval (a separate feature).
 
-## 7. `officer_profiles`
+## 8. `officer_profiles`
 
 Stores staff details used in letters, kept separate from the sign-in credentials in `user_accounts`. The officer's email is read from `user_accounts.email_address`.
 
@@ -339,7 +345,7 @@ Stores staff details used in letters, kept separate from the sign-in credentials
 - **`is_signatory`** (`BOOLEAN`, `NOT NULL`, default `false`)  
   `true` when this person can sign letters. Only these profiles appear in the Signatory dropdown.
 
-## 8. `lead_outreach_activities`
+## 9. `lead_outreach_activities`
 
 Stores the chronological outreach history, call notes, status transitions, and follow-up plans for prospects.
 
@@ -358,7 +364,7 @@ Stores the chronological outreach history, call notes, status transitions, and f
 - **`created_at`** (`TIMESTAMPTZ`, `NOT NULL`, `DEFAULT NOW()`)  
   Timestamp when the outreach entry was recorded.
 
-## 9. `notifications`
+## 10. `notifications`
 
 Stores persistent system notifications, reminders, and cross-module workflow alerts (such as notices sent to Donor Care when a prospect is secured).
 

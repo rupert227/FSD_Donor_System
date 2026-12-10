@@ -220,6 +220,23 @@ CREATE TABLE IF NOT EXISTS donor_profiles (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- 3.2a donor_profiles_archive (Donor Care merge snapshots and recovery metadata)
+CREATE TABLE IF NOT EXISTS donor_profiles_archive (
+  id BIGSERIAL PRIMARY KEY,
+  original_donor_id BIGINT NOT NULL,
+  donor_name TEXT NOT NULL,
+  merged_into_id BIGINT NOT NULL,
+  archived_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  archived_by BIGINT REFERENCES user_accounts(id) ON DELETE SET NULL,
+  snapshot JSONB NOT NULL,
+  can_restore BOOLEAN NOT NULL DEFAULT FALSE,
+  restored_at TIMESTAMPTZ,
+  restored_by BIGINT REFERENCES user_accounts(id) ON DELETE SET NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_donor_profiles_archive_original_donor
+  ON donor_profiles_archive(original_donor_id);
+
 -- 3.3 transactions (Remittance ledgers, deposit records, clearance workflows)
 CREATE TABLE IF NOT EXISTS transactions (
   id BIGSERIAL PRIMARY KEY,
@@ -463,6 +480,7 @@ CREATE TRIGGER trigger_update_notifications
 
 ALTER TABLE lead_prospects ENABLE ROW LEVEL SECURITY;
 ALTER TABLE donor_profiles ENABLE ROW LEVEL SECURITY;
+ALTER TABLE donor_profiles_archive ENABLE ROW LEVEL SECURITY;
 ALTER TABLE transactions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE certificate_of_donation ENABLE ROW LEVEL SECURITY;
 ALTER TABLE user_accounts ENABLE ROW LEVEL SECURITY;
@@ -478,7 +496,6 @@ CREATE POLICY "Allow authenticated users full access to lead_prospects"
 
 CREATE POLICY "Allow authenticated users full access to donor_profiles"
   ON donor_profiles FOR ALL TO authenticated USING (true) WITH CHECK (true);
-
 CREATE POLICY "Allow authenticated users full access to transactions"
   ON transactions FOR ALL TO authenticated USING (true) WITH CHECK (true);
 
@@ -499,6 +516,10 @@ AS $$
       WHERE ua.auth_user_id = auth.uid() AND ua.account_status = 'Active')
   )
 $$;
+
+CREATE POLICY "Care roles can read archived donors"
+  ON donor_profiles_archive FOR SELECT TO authenticated
+  USING (public.jwt_user_role() IN ('Donor Care Officer', 'System Administrator'));
 
 -- created_by is set by the database from the signed-in user, so the browser cannot fake it.
 CREATE OR REPLACE FUNCTION public.set_proposal_created_by()
